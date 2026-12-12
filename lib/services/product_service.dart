@@ -1,40 +1,28 @@
+import 'package:e_auction/core/cm_api.dart';
+import 'package:e_auction/services/auction_cm.dart';
+import 'package:e_auction/core/api_client.dart';
+import 'package:e_auction/core/app_error.dart';
+import 'package:e_auction/core/app_log.dart';
+import 'package:e_auction/core/server_clock.dart';
 import 'dart:convert';
-import 'dart:io';
 import 'package:http/http.dart' as http;
-import 'package:http/io_client.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:e_auction/noti_ios/noti_ios.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:timezone/timezone.dart' as tz;
 import 'package:e_auction/views/config/config_prod.dart';
+import 'package:e_auction/core/app_url.dart';
+import 'package:e_auction/models/auction.dart';
 
 class ProductService {
   final String baseUrl;
-  late http.Client _client;
+  ProductService({required this.baseUrl});
 
-  ProductService({required this.baseUrl}) {
-    _client = _createHttpClient();
-  }
-
-  http.Client _createHttpClient() {
-    if (Platform.isAndroid) {
-      // สำหรับ Android ให้ bypass SSL verification
-      final client = HttpClient();
-      client.badCertificateCallback = (X509Certificate cert, String host, int port) {
-        return true; // ยอมรับ certificate ทั้งหมด
-      };
-      return IOClient(client);
-    } else {
-      // สำหรับ iOS และ platform อื่นๆ ใช้ default
-      return http.Client();
-    }
-  }
+  /// ตัวเชื่อมต่อกลางของแอป (ตรวจใบรับรอง มีเวลารอ)
+  http.Client get _client => ApiClient.instance.raw;
 
   // แปลง HTTPS เป็น HTTP สำหรับ Android
   String _getBaseUrl() {
-    if (Platform.isAndroid) {
-      return baseUrl.replaceFirst('https://', 'http://');
-    }
     return baseUrl;
   }
 
@@ -65,30 +53,25 @@ class ProductService {
   }
 
   // เรียกรายการ quotation ทั้งหมด
-  Future<List<Map<String, dynamic>>?> getAllQuotations() async {
-    final url = Uri.parse(
-        '${_getBaseUrl()}/${Config.erpCloudmate}/modules/sales/controllers/list_quotation_type_auction_price_controller.php');
-   try {
-      final response = await http.get(
-        url,
-        headers: {'Content-Type': 'application/json'},
-      );
-
-
-
-      if (response.statusCode == 200) {
-        final data = jsonDecode(response.body);
-        
-        if (data is List) {
-          return _parseQuotationList(data);
-        } else {
-          return [];
-        }
-      } else {
-        throw Exception(
-            'Failed to fetch quotations. Status: ${response.statusCode}');
+  /// [includeEnded] ทาง cm-api: รวมประมูลที่จบแล้วด้วยไหม (หน้าแรกไม่ต้อง · หน้าประวัติของฉันต้องใช้)
+  Future<List<Map<String, dynamic>>?> getAllQuotations({bool includeEnded = true}) async {
+    // ทาง cm-api: กรอง/แบ่งหน้าบนเซิร์ฟเวอร์ เฉพาะที่อนุมัติแล้ว (ไม่ต้องโหลดทั้งก้อน F1)
+    if (CmApi.enabled) {
+      try {
+        return await AuctionCm.list(['live', 'upcoming', if (includeEnded) 'ended']);
+      } on AppError catch (error) {
+        AppLog.w('โหลดรายการประมูลจาก cm-api ไม่สำเร็จ: ${error.kind.name}');
+        return null;
       }
-    } catch (e) {
+    }
+    final url =
+        '${_getBaseUrl()}/${Config.erpCloudmate}/modules/sales/controllers/list_quotation_type_auction_price_controller.php';
+    try {
+      // ผ่าน ApiClient: มีเวลารอ ตรวจใบรับรอง และจำเวลาเซิร์ฟเวอร์ (ServerClock)
+      final data = await ApiClient.instance.getJson(url);
+      return data is List ? _parseQuotationList(data) : [];
+    } on AppError catch (error) {
+      AppLog.w('โหลดรายการประมูลไม่สำเร็จ: ${error.kind.name}');
       return null;
     }
   }
@@ -103,8 +86,6 @@ class ProductService {
       final typeCode = _safeToString(quotation['quotation_type_code']);
       final statusRaw = quotation['status']; // เก็บค่าเดิมก่อน
       final status = _safeToString(statusRaw); // เปลี่ยนเป็น string
-      final title = _safeToString(quotation['short_text']);
-      final quotationId = _safeToString(quotation['quotation_id']);
            
       // กรองเฉพาะ auction types (AS นำหน้า) และ status = "1" (เปิดใช้งาน)
       final isAuction = typeCode.startsWith('AS');
@@ -126,7 +107,7 @@ class ProductService {
   Future<List<Map<String, dynamic>>?> getAllAuctionProducts() async {
     try {
       // เรียกรายการ quotation ทั้งหมด (ข้อมูลครบแล้วใน API ใหม่)
-      final allQuotations = await getAllQuotations();
+      final allQuotations = await getAllQuotations(includeEnded: false);
       if (allQuotations == null) return null;
 
       // กรองเฉพาะ auction quotations
@@ -140,10 +121,17 @@ class ProductService {
   // เรียกข้อมูลสินค้าประมูลตาม ID
   Future<Map<String, dynamic>?> getAuctionProductById(
       String quotationId) async {
+    if (CmApi.enabled) {
+      try {
+        return await AuctionCm.detail(quotationId);
+      } on AppError {
+        return null;
+      }
+    }
     final url = Uri.parse(
         '$baseUrl/${Config.erpCloudmate}/modules/sales/controllers/list_quotation_type_auction_price_controller.php?id=$quotationId');
     try {
-      final response = await http.get(
+      final response = await _client.get(
         url,
         headers: {'Content-Type': 'application/json'},
       );
@@ -160,43 +148,28 @@ class ProductService {
     }
   }
 
-  // เรียกข้อมูลสินค้าประมูลที่กำลังดำเนินการ
-  Future<List<Map<String, dynamic>>?> getCurrentAuctions() async {
+  /// รายการประมูลของหน้าแรก โหลดครั้งเดียวแล้วแยกแท็บ (เดิมโหลดรายการก้อนใหญ่ 2 รอบ)
+  /// แยกด้วยเวลาเซิร์ฟเวอร์ ไม่ใช่นาฬิกาในเครื่อง · โหลดไม่ได้คืน null
+  Future<AuctionFeed?> getAuctionFeed() async {
     final products = await getAllAuctionProducts();
     if (products == null) return null;
-
-    final now = DateTime.now();
-    return products.where((product) {
-      final startDate = DateTime.tryParse(product['auction_start_date'] ?? '');
-      final endDate = DateTime.tryParse(product['auction_end_date'] ?? '');
-      
-      if (startDate == null || endDate == null) return false;
-      
-      return now.isAfter(startDate) && now.isBefore(endDate);
-    }).toList();
+    return AuctionFeed.split(products, ServerClock.now());
   }
+
+  // เรียกข้อมูลสินค้าประมูลที่กำลังดำเนินการ
+  Future<List<Map<String, dynamic>>?> getCurrentAuctions() async =>
+      (await getAuctionFeed())?.current;
 
   // เรียกข้อมูลสินค้าประมูลที่กำลังจะมาถึง
-  Future<List<Map<String, dynamic>>?> getUpcomingAuctions() async {
-    final products = await getAllAuctionProducts();
-    if (products == null) return null;
-
-    final now = DateTime.now();
-    return products.where((product) {
-      final startDate = DateTime.tryParse(product['auction_start_date'] ?? '');
-      
-      if (startDate == null) return false;
-      
-      return now.isBefore(startDate);
-    }).toList();
-  }
+  Future<List<Map<String, dynamic>>?> getUpcomingAuctions() async =>
+      (await getAuctionFeed())?.upcoming;
 
   // เรียกข้อมูลสินค้าประมูลที่จบแล้ว
   Future<List<Map<String, dynamic>>?> getCompletedAuctions() async {
     final products = await getAllAuctionProducts();
     if (products == null) return null;
 
-    final now = DateTime.now();
+    final now = ServerClock.now();
     return products.where((product) {
       final endDate = DateTime.tryParse(product['auction_end_date'] ?? '');
       
@@ -235,6 +208,8 @@ class ProductService {
           'current_price': _safeToInt(item['current_price']),
           'minimum_increase': _safeToInt(item['minimum_increase']),
           'number_bidders': _safeToInt(item['number_bidders']),
+          // จำนวนครั้งที่เสนอราคา (ทาง cm-api มี · ERP เดิมไม่มี = null)
+          'total_bids': item['total_bids'] == null ? null : _safeToInt(item['total_bids']),
           'remaining_time': _safeToString(item['remaining_time']),
           'status': _safeToString(item['status']), // เปลี่ยนเป็น string
           'quantity': _safeToInt(item['quantity']), // เพิ่ม quantity field
@@ -582,6 +557,8 @@ class ProductService {
     
     // ลบ escape characters และ quotes ที่ไม่จำเป็น
     String cleanImageName = imageName.trim();
+    // cm-api ส่ง URL เต็มมาแล้ว
+    if (cleanImageName.startsWith('http')) return AppUrl.secure(cleanImageName);
     
     // ถ้าเป็น JSON array string ให้ parse
     if (cleanImageName.startsWith('[') && cleanImageName.endsWith(']')) {
@@ -623,12 +600,11 @@ class ProductService {
     }
     
   
+    if (cleanImageName.startsWith('http')) return AppUrl.secure(cleanImageName); // cm-api ส่ง URL เต็ม
+    
+  
     final imageUrl = 'https://cm-mecustomers.com/${Config.erpCloudmate}/modules/sales/uploads/quotation/$cleanImageName';
     
-    // แปลง HTTPS เป็น HTTP สำหรับ Android
-    if (Platform.isAndroid) {
-      return imageUrl.replaceFirst('https://', 'http://');
-    }
     return imageUrl;
   }
 
@@ -636,36 +612,10 @@ class ProductService {
   String getAuctionImageUrl(String? imageName) =>
       _getAuctionImageUrl(imageName);
 
-  // Method สำหรับดึง quantity สำหรับ AS03 auctions
-  int _getQuantityForAS03(Map<String, dynamic> product) {
-    final typeCode = product['quotation_type_code'];
-    
-    // ถ้าเป็น AS03 ให้ใช้ fallback logic
-    if (typeCode == 'AS03') {
-      // ลองใช้หลาย field ที่อาจจะมีข้อมูล
-      final quantity = _safeToInt(product['quantity']) ?? 
-                      _safeToInt(product['quantity_tab']) ?? 
-                      _safeToInt(product['item_number']) ?? 0;
-      
-      // ถ้าไม่มีข้อมูลใน API ให้ใช้ข้อมูลจาก JSON ที่ user ส่งมา
-      if (quantity == 0) {
-        // ใช้ข้อมูลจาก JSON ที่ user ส่งมา
-        final shortText = product['short_text'] ?? '';
-        if (shortText.contains('คอนเสิร์ต ลูกทุ่ง & Rock Aquaverse Music Fest')) {
-          return 10;
-        }
-      }
-      
-      return quantity;
-    }
-    
-    // สำหรับ auction types อื่นๆ ใช้ logic ปกติ
-    return _safeToInt(product['quantity']) ?? 
-           _safeToInt(product['quantity_tab']) ?? 
-           _safeToInt(product['item_number']) ?? 0;
-  }
-
   // แปลงข้อมูลสินค้าเป็นรูปแบบที่ใช้ในแอพ
+  /// ข้อมูลดิบ (ERP หรือ cm-api ที่แปลงแล้ว) → Auction (T5)
+  Auction toAuction(Map<String, dynamic> product) => Auction.fromApp(convertToAppFormat(product));
+
   Map<String, dynamic> convertToAppFormat(Map<String, dynamic> product) {
     
     final imagePath = _getAuctionImageUrl(product['quotation_image']);
@@ -728,7 +678,7 @@ class ProductService {
           }
         }
       } catch (e) {
-        print('Error parsing images: $e');
+        AppLog.w('Error parsing images: $e');
         // ถ้า parse ไม่ได้ ให้ใช้รูปแรก
         if (imagePath.isNotEmpty && imagePath != 'assets/images/noimage.jpg') {
           imagesList.add(imagePath);
@@ -741,8 +691,8 @@ class ProductService {
       imagesList.add('assets/images/noimage.jpg');
     }
 
-    // กำหนดสถานะจากเวลา
-    final now = DateTime.now();
+    // กำหนดสถานะจากเวลา (เวลาเซิร์ฟเวอร์ ไม่ใช่นาฬิกาเครื่อง)
+    final now = ServerClock.now();
     final start = DateTime.tryParse(product['auction_start_date'] ?? '');
     final end = DateTime.tryParse(product['auction_end_date'] ?? '');
     String status = 'unknown';
@@ -789,6 +739,8 @@ class ProductService {
       'status': status,
       'currency': product['currency_code'] ?? 'THB',
       'bidCount': product['number_bidders'] ?? 0,
+      // การ์ดหน้าแรกแสดงจำนวนครั้งที่เสนอราคาให้ตรงหน้ารายละเอียด (เดิมนับคนประมูลแต่ป้ายเขียนว่ารายการเสนอราคา · รายงานไล่ใช้แอปข้อ 6)
+      'totalBids': product['total_bids'] ?? product['number_bidders'] ?? 0,
       'minimum_increase': _safeToInt(product['minimum_increase']),
       'item_note': product['item_note'] ?? '',
       'quotation_type_description': product['quotation_type_description'] ?? '',
@@ -813,7 +765,7 @@ class ProductService {
     
     try {
       final end = DateTime.parse(endDate);
-      final now = DateTime.now();
+      final now = ServerClock.now();
       
       if (now.isAfter(end)) return 'หมดเวลาแล้ว';
       
@@ -840,7 +792,7 @@ class ProductService {
     
     try {
       final start = DateTime.parse(startDate);
-      final now = DateTime.now();
+      final now = ServerClock.now();
       
       if (now.isAfter(start)) return 'เริ่มแล้ว';
       
@@ -881,7 +833,7 @@ class ProductService {
     };
 
     try {
-      final response = await http.post(
+      final response = await _client.post(
         url,
         headers: {'Content-Type': 'application/json'},
         body: jsonEncode(body),
@@ -908,16 +860,16 @@ class ProductService {
     FlutterLocalNotificationsPlugin plugin,
   ) async {
     try {
-      print('⏰ NEAR_EXPIRY: เริ่มตรวจสอบการประมูลที่ใกล้หมดเวลา...');
+      AppLog.d('⏰ NEAR_EXPIRY: เริ่มตรวจสอบการประมูลที่ใกล้หมดเวลา...');
       
       // ดึงข้อมูล auction ที่กำลังดำเนินการ
       final currentAuctions = await getCurrentAuctions();
       if (currentAuctions == null || currentAuctions.isEmpty) {
-        print('⏰ NEAR_EXPIRY: ไม่พบการประมูลที่กำลังดำเนินการ');
+        AppLog.d('⏰ NEAR_EXPIRY: ไม่พบการประมูลที่กำลังดำเนินการ');
         return;
       }
 
-      final now = DateTime.now();
+      final now = ServerClock.now();
       final prefs = await SharedPreferences.getInstance();
       
       for (var auction in currentAuctions) {
@@ -942,9 +894,9 @@ class ProductService {
             final auctionId = quotationMoreInfoId ?? quotationId ?? '';
             
             // Debug: แสดงข้อมูล ID ทั้งหมด
-            print('⏰ NEAR_EXPIRY: Debug - quotation_more_information_id: $quotationMoreInfoId');
-            print('⏰ NEAR_EXPIRY: Debug - quotation_id: $quotationId');
-            print('⏰ NEAR_EXPIRY: Debug - auctionId ที่ใช้: $auctionId');
+            AppLog.d('⏰ NEAR_EXPIRY: Debug - quotation_more_information_id: $quotationMoreInfoId');
+            AppLog.d('⏰ NEAR_EXPIRY: Debug - quotation_id: $quotationId');
+            AppLog.d('⏰ NEAR_EXPIRY: Debug - auctionId ที่ใช้: $auctionId');
             
             final notificationKey = 'near_expiry_scheduled_$auctionId';
             final immediateNotificationKey = 'near_expiry_immediate_$auctionId';
@@ -957,10 +909,10 @@ class ProductService {
                                 auction['description'] ?? 
                                 'สินค้าประมูล';
             
-            print('⏰ NEAR_EXPIRY: พบการประมูลที่ใกล้หมดเวลา: $auctionTitle');
-            print('⏰ NEAR_EXPIRY: Auction ID: $auctionId');
-            print('⏰ NEAR_EXPIRY: เหลือเวลา: $minutesRemaining นาที ($secondsRemaining วินาที)');
-            print('⏰ NEAR_EXPIRY: alreadyScheduled: $alreadyScheduled, alreadyNotifiedImmediate: $alreadyNotifiedImmediate');
+            AppLog.d('⏰ NEAR_EXPIRY: พบการประมูลที่ใกล้หมดเวลา: $auctionTitle');
+            AppLog.d('⏰ NEAR_EXPIRY: Auction ID: $auctionId');
+            AppLog.d('⏰ NEAR_EXPIRY: เหลือเวลา: $minutesRemaining นาที ($secondsRemaining วินาที)');
+            AppLog.d('⏰ NEAR_EXPIRY: alreadyScheduled: $alreadyScheduled, alreadyNotifiedImmediate: $alreadyNotifiedImmediate');
             
             // คำนวณเวลาที่จะแจ้งเตือน (5 นาทีก่อนหมดเวลา)
             final notificationTime = endDate.subtract(Duration(minutes: 5));
@@ -975,7 +927,7 @@ class ProductService {
                 payload: 'near_expiry_auction_$auctionId',
               );
               await prefs.setBool(immediateNotificationKey, true);
-              print('✅ NEAR_EXPIRY: ส่งการแจ้งเตือนทันทีสำหรับ: $auctionTitle (เหลือ $minutesRemaining นาที)');
+              AppLog.d('✅ NEAR_EXPIRY: ส่งการแจ้งเตือนทันทีสำหรับ: $auctionTitle (เหลือ $minutesRemaining นาที)');
             }
             
             // ถ้ายังไม่เคยตั้งเวลา scheduled notification และเวลาที่จะแจ้งเตือนยังไม่ผ่านไป
@@ -998,8 +950,8 @@ class ProductService {
                   ),
                   android: AndroidNotificationDetails(
                     'near_expiry_channel',
-                    'Near Expiry Notifications',
-                    channelDescription: 'Notifications for auctions near expiry',
+                    'ประมูลใกล้หมดเวลา',
+                    channelDescription: 'แจ้งเตือนประมูลที่ใกล้หมดเวลา',
                     importance: Importance.max,
                     priority: Priority.high,
                     showWhen: true,
@@ -1012,10 +964,10 @@ class ProductService {
               );
               
               await prefs.setBool(notificationKey, true);
-              print('✅ NEAR_EXPIRY: ตั้งเวลาแจ้งเตือนล่วงหน้าสำเร็จสำหรับ: $auctionTitle');
-              print('⏰ NEAR_EXPIRY: จะแจ้งเตือนที่: ${notificationTime.toString()}');
+              AppLog.d('✅ NEAR_EXPIRY: ตั้งเวลาแจ้งเตือนล่วงหน้าสำเร็จสำหรับ: $auctionTitle');
+              AppLog.d('⏰ NEAR_EXPIRY: จะแจ้งเตือนที่: ${notificationTime.toString()}');
             } else if (alreadyScheduled) {
-              print('⏰ NEAR_EXPIRY: เคยตั้งเวลาแจ้งเตือนแล้วสำหรับ auction ID: $auctionId');
+              AppLog.d('⏰ NEAR_EXPIRY: เคยตั้งเวลาแจ้งเตือนแล้วสำหรับ auction ID: $auctionId');
             }
           } else if (minutesRemaining > 5) {
             // ถ้ายังเหลือเวลามากกว่า 5 นาที ให้ตรวจสอบว่าควรตั้งเวลาแจ้งเตือนล่วงหน้าหรือไม่
@@ -1024,9 +976,9 @@ class ProductService {
             final auctionId = quotationMoreInfoId ?? quotationId ?? '';
             
             // Debug: แสดงข้อมูล ID ทั้งหมด
-            print('⏰ NEAR_EXPIRY: Debug - quotation_more_information_id: $quotationMoreInfoId');
-            print('⏰ NEAR_EXPIRY: Debug - quotation_id: $quotationId');
-            print('⏰ NEAR_EXPIRY: Debug - auctionId ที่ใช้: $auctionId');
+            AppLog.d('⏰ NEAR_EXPIRY: Debug - quotation_more_information_id: $quotationMoreInfoId');
+            AppLog.d('⏰ NEAR_EXPIRY: Debug - quotation_id: $quotationId');
+            AppLog.d('⏰ NEAR_EXPIRY: Debug - auctionId ที่ใช้: $auctionId');
             
             final notificationKey = 'near_expiry_scheduled_$auctionId';
             final alreadyScheduled = prefs.getBool(notificationKey) ?? false;
@@ -1059,8 +1011,8 @@ class ProductService {
                     ),
                     android: AndroidNotificationDetails(
                       'near_expiry_channel',
-                      'Near Expiry Notifications',
-                      channelDescription: 'Notifications for auctions near expiry',
+                      'ประมูลใกล้หมดเวลา',
+                      channelDescription: 'แจ้งเตือนประมูลที่ใกล้หมดเวลา',
                       importance: Importance.max,
                       priority: Priority.high,
                       showWhen: true,
@@ -1073,19 +1025,19 @@ class ProductService {
                 );
                 
                 await prefs.setBool(notificationKey, true);
-                print('✅ NEAR_EXPIRY: ตั้งเวลาแจ้งเตือนล่วงหน้าสำเร็จสำหรับ: $auctionTitle (จะแจ้งเตือนที่: ${notificationTime.toString()})');
+                AppLog.d('✅ NEAR_EXPIRY: ตั้งเวลาแจ้งเตือนล่วงหน้าสำเร็จสำหรับ: $auctionTitle (จะแจ้งเตือนที่: ${notificationTime.toString()})');
               }
             }
           }
         } catch (e) {
-          print('❌ NEAR_EXPIRY: เกิดข้อผิดพลาดในการตรวจสอบ auction: $e');
+          AppLog.w('❌ NEAR_EXPIRY: เกิดข้อผิดพลาดในการตรวจสอบ auction: $e');
           continue;
         }
       }
       
-      print('✅ NEAR_EXPIRY: ตรวจสอบเสร็จสิ้น');
+      AppLog.d('✅ NEAR_EXPIRY: ตรวจสอบเสร็จสิ้น');
     } catch (e) {
-      print('❌ NEAR_EXPIRY: เกิดข้อผิดพลาด: $e');
+      AppLog.w('❌ NEAR_EXPIRY: เกิดข้อผิดพลาด: $e');
     }
   }
 
@@ -1119,10 +1071,36 @@ class ProductService {
         await plugin.cancel(notificationId);
       }
       
-      print('✅ CLEANUP: ลบ notification flags และ scheduled notifications สำหรับ auction ที่หมดเวลาแล้ว');
+      AppLog.d('✅ CLEANUP: ลบ notification flags และ scheduled notifications สำหรับ auction ที่หมดเวลาแล้ว');
     } catch (e) {
-      print('❌ CLEANUP: เกิดข้อผิดพลาดในการลบ notification flags: $e');
+      AppLog.w('❌ CLEANUP: เกิดข้อผิดพลาดในการลบ notification flags: $e');
     }
   }
 
 } 
+
+
+/// รายการประมูลของหน้าแรกที่แยกแท็บแล้ว
+class AuctionFeed {
+  const AuctionFeed(this.current, this.upcoming);
+
+  final List<Map<String, dynamic>> current;
+  final List<Map<String, dynamic>> upcoming;
+
+  /// กำลังประมูล = เริ่มแล้วและยังไม่จบ · กำลังจะมาถึง = ยังไม่เริ่ม
+  factory AuctionFeed.split(List<Map<String, dynamic>> products, DateTime now) {
+    final current = <Map<String, dynamic>>[];
+    final upcoming = <Map<String, dynamic>>[];
+    for (final product in products) {
+      final start = DateTime.tryParse(product['auction_start_date']?.toString() ?? '');
+      final end = DateTime.tryParse(product['auction_end_date']?.toString() ?? '');
+      if (start == null) continue;
+      if (now.isBefore(start)) {
+        upcoming.add(product);
+      } else if (end != null && now.isBefore(end)) {
+        current.add(product);
+      }
+    }
+    return AuctionFeed(current, upcoming);
+  }
+}

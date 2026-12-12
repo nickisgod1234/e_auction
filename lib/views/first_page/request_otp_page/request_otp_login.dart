@@ -1,21 +1,45 @@
-import 'dart:convert';
 
 import 'package:flutter/material.dart';
-import 'package:e_auction/utils/tool_utility.dart';
+import 'package:e_auction/theme/bid_palette.dart';
+import 'package:flutter/services.dart';
 import 'package:e_auction/views/config/config_prod.dart';
 import 'dart:ui';
 import 'dart:async';
 
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:e_auction/services/auth_service/auth_service.dart';
+import 'package:e_auction/services/auth_service/cm_auth_service.dart';
+import 'package:e_auction/core/app_error.dart';
+import 'package:e_auction/core/cm_api.dart';
+import 'package:e_auction/core/app_log.dart';
 import 'package:e_auction/views/first_page/home_screen.dart';
+import 'package:e_auction/views/first_page/request_otp_page/set_pin_page.dart';
 import 'package:e_auction/theme/app_theme.dart';
 import 'package:e_auction/utils/user_data_manager.dart';
 import 'package:e_auction/widgets/app_version_text.dart';
-// TODO: Import สำหรับ email login - ซ่อนไว้สำหรับใช้ในเวอร์ชันหน้าหรือระบบคูปอง
-// import 'package:e_auction/views/first_page/request_otp_page/email_login.dart';
+
+part 'request_otp/legacy_login.dart';
+part 'request_otp/otp_dialog.dart';
+
+/// ทาง OTP ของ cm-api ที่เปิดจากหน้าเบอร์ + PIN (กล่อง OC)
+enum OtpMode {
+  /// สมัครสมาชิก / เข้าด้วย OTP (เครื่องที่ยังไม่มี PIN)
+  signup,
+
+  /// ลืม PIN หรือถูกล็อก: ยืนยัน OTP แล้วตั้ง PIN ใหม่
+  forgotPin,
+}
 
 class RequestOtpLoginPage extends StatefulWidget {
+  // ignore: prefer_const_constructors_in_immutables
+  RequestOtpLoginPage({super.key, this.mode, this.initialPhone});
+
+  /// null = หน้า login เดิม (ทางเดิม HR-API) · มีค่า = เปิดจากหน้าเบอร์ + PIN ของ cm-api
+  final OtpMode? mode;
+
+  /// เบอร์ที่กรอกไว้ในหน้าเบอร์ + PIN
+  final String? initialPhone;
+
   @override
   _RequestOtpLoginPageState createState() => _RequestOtpLoginPageState();
 }
@@ -24,14 +48,19 @@ class _RequestOtpLoginPageState extends State<RequestOtpLoginPage> {
   final TextEditingController _phoneController = TextEditingController();
   final TextEditingController _pinController = TextEditingController();
   final AuthService _authService = AuthService(baseUrl: Config.apiUrlotpsever);
+  final CmAuthService _cmAuth = const CmAuthService();
 
-  bool _isPinVisible = false; // แสดงช่อง PIN เมื่อได้รับ refno
   bool _isPhoneLoginMode = false; // ควบคุมการแสดง TextButton และปุ่มย้อนกลับ
-  bool _isLoading = false; // แสดงสถานะโหลด
   bool _isRequestEnabled = true; // ควบคุมการส่ง OTP
   int _countdown = 0; // ตัวนับเวลาขอ OTP ใหม่
   String _refno = ""; // เก็บ refno
   Timer? _timer;
+
+  // ทาง cm-api: รหัสที่ขอไว้ล่าสุดเป็นของเบอร์ไหนและหมดอายุเมื่อไร
+  // กรอกเบอร์เดิมซ้ำระหว่างที่รหัสยังใช้ได้ จะเปิดป๊อปอัปเดิมโดยไม่ขอ SMS ใหม่ (กล่อง OC)
+  String _otpPhone = '';
+  DateTime? _otpExpiresAt;
+  final FocusNode _phoneFocus = FocusNode();
   
   // เก็บข้อมูลผู้ใช้จากขั้นตอน phone check
   Map<String, dynamic>? _userDataFromPhoneCheck;
@@ -66,7 +95,7 @@ class _RequestOtpLoginPageState extends State<RequestOtpLoginPage> {
       barrierDismissible: false, // ไม่ให้ปิดโดยการกดที่พื้นที่ว่าง
       builder: (BuildContext context) {
         return Dialog(
-          backgroundColor: Colors.white,
+          backgroundColor: context.bp.surface,
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
           child: Padding(
             padding:
@@ -78,7 +107,7 @@ class _RequestOtpLoginPageState extends State<RequestOtpLoginPage> {
                 SizedBox(height: 20),
                 Text(
                   'กำลังโหลด',
-                  style: TextStyle(fontSize: 16, color: Colors.black),
+                  style: TextStyle(fontSize: 16, color: context.bp.text),
                 ),
               ],
             ),
@@ -98,22 +127,11 @@ class _RequestOtpLoginPageState extends State<RequestOtpLoginPage> {
 
     if (phoneNumber != null) {
       // ถ้ามีข้อมูล phone_number ให้แสดงหน้า RequestOtpLoginPage ตามปกติ
-      print('Phone number exists: $phoneNumber');
+      AppLog.d('Phone number exists: $phoneNumber');
     } else {
       // ถ้าไม่มีข้อมูล ให้แสดงหน้า RequestOtpLoginPage ตามปกติ
-      print("No phone number found in SharedPreferences");
+      AppLog.d("No phone number found in SharedPreferences");
     }
-  }
-
-// บันทึกข้อมูลเบอร์โทรและ Token (Deprecated - ใช้ UserDataManager แทน)
-  Future<void> saveUserData(String phoneNumber, String token,
-      String phoneUserID, String email, String password) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString('phone_number', phoneNumber); // เก็บเบอร์โทร
-    await prefs.setString('email', email); // เก็บเบอร์โทร
-    await prefs.setString('password', password); // เก็บเบอร์โทร
-    await prefs.setInt('id', phoneUserID as int); // เก็บเบอร์โทร
-    await prefs.setString('token_otp', token); // เก็บ Token
   }
 
 // ดึงข้อมูลผู้ใช้จาก Local Storage (Deprecated - ใช้ UserDataManager แทน)
@@ -126,747 +144,182 @@ class _RequestOtpLoginPageState extends State<RequestOtpLoginPage> {
     await UserDataManager.clearUserData();
   }
 
-  void _submitPhoneNumber() async {
-    final phoneNumber = _phoneController.text;
+  // ===== login ผ่าน cm-api (ขั้น 2) =====
+  // ไม่เช็คเบอร์ก่อน (กันคนไล่เช็คว่าเบอร์ไหนเป็นสมาชิก) · สมาชิกใหม่กับเดิมใช้ทางเดียวกัน
+  // บัญชีทดสอบรีวิวสโตร์ก็ทางนี้ เซิร์ฟเวอร์เป็นคนตั้ง · บันทึกลงเครื่องหลังยืนยันผ่านเท่านั้น
 
-    // Demo Mode for Apple Review
-    if (phoneNumber == '0001112345') {
-      // ใช้ UserDataManager สำหรับ Demo Mode
-      final demoData = {
-        'phone_number': '0001112345',
-        'token_otp': 'demo_token',
-        'id': 'APPLE_TEST_ID',
-        'email': 'demo@example.com',
-        'password': 'demo123',
-        'role': 'customer',
-        'is_admin': false,
-        'name': 'Demo User',
-        'profile_picture': null,
-        'type': 'individual',
-        'address': 'Demo Address',
-        'status': 'active',
-      };
-      
-      await UserDataManager.saveUserData(demoData);
-      
-      print('=== Demo Mode Setup ===');
-      print('User ID: APPLE_TEST_ID');
-      print('Phone Number: 0001112345');
-      print('Role: customer');
-      print('Is Admin: false');
-
-      setState(() {
-        _refno = 'DEMO';
-        _isPinVisible = true;
-      });
+  Future<void> _submitPhoneCm(String phoneNumber) async {
+    if (!CmAuthService.isValidPhone(phoneNumber)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(_invalidMobileText)),
+      );
+      return;
+    }
+    // รหัสของเบอร์นี้ยังไม่หมดอายุ: เปิดป๊อปอัปเดิม ไม่ขอใหม่ (ประหยัด SMS)
+    if (_hasLiveOtp(phoneNumber)) {
       _showOtpDialogWithResend();
       return;
     }
-
-    if (phoneNumber.isEmpty || !RegExp(r'^[0-9]{10}$').hasMatch(phoneNumber)) {
+    _startLoadingDialog(context);
+    try {
+      final otp = await _cmAuth.requestOtp(phoneNumber);
+      if (!mounted) return;
+      _stopLoadingDialog(context);
+      _applyOtp(phoneNumber, otp);
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('กรุณากรอกเบอร์โทรศัพท์ที่ถูกต้อง')),
+        otp.sent
+            ? SnackBar(content: Text('ส่งรหัส OTP ไปที่เบอร์ของคุณแล้ว'), backgroundColor: context.bp.ok)
+            : SnackBar(content: Text(_sameCodeText(otp))),
+      );
+      _showOtpDialogWithResend();
+    } catch (error) {
+      if (!mounted) return;
+      _stopLoadingDialog(context);
+      _handleOtpRequestError(error);
+    }
+  }
+
+  static const String _invalidMobileText = 'กรุณากรอกเบอร์มือถือ 10 หลัก (ขึ้นต้นด้วย 06 08 หรือ 09)';
+
+  /// sent=false: เซิร์ฟเวอร์ไม่ส่ง SMS ใหม่ ได้ ref เดิม
+  String _sameCodeText(OtpRequest otp) =>
+      'รหัสเดิมยังใช้ได้ (รหัสอ้างอิง ${otp.ref}) ไม่ได้ส่ง SMS ใหม่ ใช้รหัสจาก SMS ล่าสุด';
+
+  /// เก็บ ref/เวลาหมดอายุของรหัส และนับถอยหลังปุ่มขอรหัสใหม่ตาม resend_in ของเซิร์ฟเวอร์
+  void _applyOtp(String phone, OtpRequest otp) {
+    setState(() {
+      _refno = otp.ref;
+      _otpPhone = phone;
+      _otpExpiresAt = DateTime.now().add(Duration(seconds: otp.expiresIn));
+    });
+    _startCountdown(otp.resendIn);
+  }
+
+  bool _hasLiveOtp(String phone) =>
+      _refno.isNotEmpty &&
+      _otpPhone == phone &&
+      _otpExpiresAt != null &&
+      DateTime.now().isBefore(_otpExpiresAt!);
+
+  /// OW: ขอรหัสไม่สำเร็จ แสดงข้อความจากเซิร์ฟเวอร์ ถ้าต้องรอ ให้ปุ่มขอรหัสใหม่นับถอยหลังตามจริง
+  /// (TOO_MANY_REQUESTS / OTP_RESEND_COOLDOWN นับตาม retry_after · OTP_DAILY_LIMIT / SMS_PAUSED / SMS_SEND_FAILED แสดงข้อความ)
+  void _handleOtpRequestError(Object error) {
+    final appError = AppError.from(error);
+    _showLoginError(appError);
+    final wait = appError.waitFor;
+    if (wait != null && (appError.code == 'OTP_RESEND_COOLDOWN' || appError.code == 'TOO_MANY_REQUESTS')) {
+      _startCountdown(wait.inSeconds);
+    }
+  }
+
+  /// ปิดป๊อปอัป OTP เพื่อแก้เบอร์ (ยังจำรหัสเดิมไว้ ถ้ากลับมาเบอร์เดิมจะไม่ขอ SMS ใหม่)
+  void _editPhone() {
+    _phoneFocus.requestFocus();
+  }
+
+  /// ข้อความในป๊อปอัป: ส่งรหัสไปเบอร์ไหน และรหัสอ้างอิง
+  String get _otpInfo {
+    final phone = _otpPhone.length == 10
+        ? '${_otpPhone.substring(0, 3)}-xxx-${_otpPhone.substring(6)}'
+        : _otpPhone;
+    return 'ส่งรหัสไปที่ $phone\nรหัสอ้างอิง $_refno';
+  }
+
+  Future<void> _verifyCm(String phoneNumber, String code) async {
+    if (code.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('กรุณากรอกรหัส OTP')),
       );
       return;
     }
-    _startLoadingDialog(context); // แสดงสถานะโหลด
-    try {
-      final userData = await _authService.checkPhoneNumber(phoneNumber);
-
-      if (userData == null) {
-        _stopLoadingDialog(context);
-        _showRegistrationDialog(phoneNumber);
-        return;
-      }
-
-      final status = userData['status'];
-      if (status == 'deleted') {
-        _stopLoadingDialog(context);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('เบอร์นี้ถูกลบไปแล้ว กรุณาติดต่อผู้ดูแลระบบ'),
-            backgroundColor: Colors.red,
-          ),
-        );
-        return;
-      }
-      if (status == 'not_found') {
-        _stopLoadingDialog(context);
-        _showRegistrationDialog(phoneNumber);
-        return;
-      }
-
-      // ถ้า isdelete == 'f' หรือค่าว่าง/null ให้เข้าใช้งานได้ตามปกติ
-      final normalizedPhone =
-          _normalizePhoneNumber(userData['phone_number']?.toString());
-      final updatedUserData = Map<String, dynamic>.from(userData);
-      updatedUserData['phone_number'] =
-          normalizedPhone.isNotEmpty ? normalizedPhone : _normalizePhoneNumber(phoneNumber);
-
-      // ถ้า isdelete == 'f' หรือค่าว่าง/null ให้เข้าใช้งานได้ตามปกติ
-      // เก็บข้อมูลผู้ใช้ไว้สำหรับใช้ในขั้นตอน OTP verification
-      _userDataFromPhoneCheck = updatedUserData;
-      
-      // ใช้ UserDataManager เพื่อบันทึกข้อมูลผู้ใช้
-      await UserDataManager.saveUserData(_userDataFromPhoneCheck!);
-      
-      // ตรวจสอบข้อมูลที่บันทึกจริงจาก SharedPreferences
-      final savedData = await UserDataManager.getUserData();
-      
-      print('=== Raw API Data ===');
-      print('API Role: ${userData['role']}');
-      print('API Is Admin: ${userData['is_admin']}');
-      print('API User Type: ${userData['user_type']}');
-      
-      print('=== Saved Data Verification ===');
-      print('Saved Role: ${savedData['role']}');
-      print('Saved Is Admin: ${savedData['is_admin']}');
-      
-      // แสดงข้อมูลที่บันทึก
-      final phone_number = _safeGetString(_userDataFromPhoneCheck!, 'phone_number');
-      final phone_id = _safeGetString(userData, 'id');
-      final userName = _safeGetString(userData, 'name');
-      final role = savedData['role'] ?? ''; // ใช้ข้อมูลจาก SharedPreferences
-      final isAdmin = savedData['is_admin'] ?? false; // ใช้ข้อมูลจาก SharedPreferences
-
-      print('=== User Login Data ===');
-      print('User ID: $phone_id');
-      print('Phone Number: $phone_number');
-      print('User Name: $userName');
-      print('Role: $role');
-      print('Is Admin: $isAdmin');
-      print('Status: $status');
-      
-      // ตรวจสอบ role และแสดงข้อความ
-      if (isAdmin) {
-        print('🔴 ADMIN LOGIN DETECTED - จะไปหน้า Admin Dashboard');
-      } else {
-        print('🔵 CUSTOMER LOGIN DETECTED - จะไปหน้า Customer Chat');
-      }
-      // ส่ง OTP ทันทีเพื่อเข้าสู่ระบบ
-      final otpResponse = await _authService.sendOtp(phoneNumber);
-      _stopLoadingDialog(context); // ปิดสถานะโหลด
-      if (otpResponse != null) {
-        setState(() {
-          _refno = otpResponse['refno'];
-          _isPinVisible = true;
-        });
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('OTP ถูกส่งไปยังเบอร์โทรของคุณแล้ว'),
-            backgroundColor: Colors.green,
-          ),
-        );
-        _startCountdown();
-        // แสดง OTP Dialog อัตโนมัติ (แบบใหม่)
-        _showOtpDialogWithResend();
-      } else {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('ไม่สามารถส่ง OTP ได้ กรุณาลองอีกครั้ง'),
-            backgroundColor: Colors.red,
-          ),
-        );
-      }
-    } catch (e) {
-      _stopLoadingDialog(context); // ปิดสถานะโหลด
-      print('Error: $e');
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('เกิดข้อผิดพลาด: $e')),
-      );
-    }
-  }
-
-  // เพิ่มเมธอดใหม่สำหรับแสดง popup ลงทะเบียน
-  void _showRegistrationDialog(String phoneNumber) {
-    showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (context) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: Column(
-          children: [
-            Icon(Icons.person_add, color: Colors.blue, size: 48),
-            SizedBox(height: 12),
-            Text(
-              'ไม่พบเบอร์โทรในระบบ',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontWeight: FontWeight.bold,
-                fontSize: 20,
-                color: Colors.blue,
-              ),
-            ),
-          ],
-        ),
-        content: Text(
-          'เบอร์โทรนี้ยังไม่ได้ลงทะเบียนในระบบ\nต้องการลงทะเบียนใหม่หรือไม่?',
-          textAlign: TextAlign.center,
-          style: TextStyle(fontSize: 16),
-        ),
-        actionsAlignment: MainAxisAlignment.center,
-        actions: [
-          ElevatedButton.icon(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.red,
-              shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(8)),
-            ),
-            icon: Icon(Icons.close, color: Colors.white),
-            label: Text('ยกเลิก', style: TextStyle(color: Colors.white)),
-            onPressed: () => Navigator.pop(context),
-          ),
-          SizedBox(width: 10),
-          ElevatedButton.icon(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.blue,
-              shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(8)),
-            ),
-            icon: Icon(Icons.check, color: Colors.white),
-            label: Text('ตกลง', style: TextStyle(color: Colors.white)),
-            onPressed: () {
-              Navigator.pop(context);
-              _startRegistrationProcess(phoneNumber);
-            },
-          ),
-        ],
-      ),
-    );
-  }
-
-  // เพิ่มเมธอดใหม่สำหรับเริ่มกระบวนการลงทะเบียน
-  void _startRegistrationProcess(String phoneNumber) async {
     _startLoadingDialog(context);
-
     try {
-      // ส่ง OTP สำหรับลงทะเบียน
-      final otpResponse = await _authService.sendOtp(phoneNumber);
-      _stopLoadingDialog(context);
-
-      if (otpResponse != null) {
-        setState(() {
-          _refno = otpResponse['refno'];
-          _isPinVisible = true;
-        });
-
-        // เริ่ม countdown timer
-        _startCountdown();
-
-        // แสดง dialog สำหรับกรอก OTP
-        _showRegistrationOtpDialog(phoneNumber);
-      } else {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('ไม่สามารถส่ง OTP ได้ กรุณาลองอีกครั้ง')),
-        );
-      }
-    } catch (e) {
+      final result = await _cmAuth.verifyOtp(phoneNumber, code, ref: _refno);
+      if (!mounted) return;
       _stopLoadingDialog(context);
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('เกิดข้อผิดพลาด: $e')),
+        SnackBar(content: Text(result.isNew ? 'สมัครสมาชิกสำเร็จ ยินดีต้อนรับ' : 'เข้าสู่ระบบสำเร็จ')),
       );
-    }
-  }
-
-  // เพิ่มเมธอดใหม่สำหรับแสดง dialog กรอก OTP ลงทะเบียน
-  void _showRegistrationOtpDialog(String phoneNumber) {
-    final TextEditingController otpController = TextEditingController();
-
-    showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (BuildContext context) {
-        return AlertDialog(
-          shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-          title: Column(
-            children: [
-              Icon(Icons.verified_user, color: Colors.blue, size: 48),
-              SizedBox(height: 12),
-              Text(
-                'ยืนยันการลงทะเบียน',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 20,
-                  color: Colors.blue,
-                ),
-              ),
-            ],
-          ),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                'เราได้ส่ง OTP ไปยังหมายเลขโทรศัพท์ของคุณ\nกรุณายืนยันรหัส OTP เพื่อลงทะเบียน',
-                textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 16),
-              ),
-              SizedBox(height: 20),
-              Text(
-                'REFNO: $_refno',
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.bold,
-                  color: Colors.blue,
-                ),
-              ),
-              SizedBox(height: 20),
-              TextField(
-                controller: otpController,
-                decoration: InputDecoration(
-                  labelText: 'กรอกรหัส OTP',
-                  border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(8)),
-                ),
-                keyboardType: TextInputType.number,
-              ),
-            ],
-          ),
-          actions: [
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.red,
-                shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8)),
-              ),
-              onPressed: () => Navigator.pop(context),
-              child: Text('ยกเลิก', style: TextStyle(color: Colors.white)),
-            ),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.blue,
-                shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8)),
-              ),
-              onPressed: () async {
-                final pin = otpController.text;
-
-                if (pin.isEmpty) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text('กรุณากรอกรหัส OTP')),
-                  );
-                  return;
-                }
-
-                _startLoadingDialog(context);
-                final response = await _authService.verifyOtp(phoneNumber, pin);
-                _stopLoadingDialog(context);
-
-                if (response['success']) {
-                  Navigator.pop(context); // ปิด OTP dialog
-
-                  // บันทึกข้อมูลการลงทะเบียน
-                  await UserDataManager.saveUserData(response);
-                  
-                  // แสดงข้อมูลที่บันทึก
-                  final role = response['role'] ?? '';
-                  final isAdmin = response['is_admin'] ?? false;
-                  
-                  print('=== Registration Success ===');
-                  print('User ID: ${response['id']}');
-                  print('Phone Number: $phoneNumber');
-                  print('Role: $role');
-                  print('Is Admin: $isAdmin');
-
-                  // แสดงข้อความสำเร็จ
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text('ลงทะเบียนสำเร็จ! ยินดีต้อนรับสู่ระบบ'),
-                      backgroundColor: Colors.green,
-                    ),
-                  );
-
-                  // ไปยังหน้า HomeScreen
-                  Navigator.pushReplacement(
-                    context,
-                    MaterialPageRoute(
-                      builder: (context) => HomeScreen(),
-                    ),
-                  );
-                } else {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text('ยืนยัน OTP ไม่สำเร็จ กรุณาลองอีกครั้ง'),
-                      backgroundColor: Colors.red,
-                    ),
-                  );
-                }
-              },
-              child: Text('ยืนยัน', style: TextStyle(color: Colors.white)),
-            ),
-          ],
-        );
-      },
-    );
-  }
-
-  void _startCountdown() {
-    setState(() {
-      _isRequestEnabled = false;
-      _countdown = 60;
-    });
-
-    _timer = Timer.periodic(Duration(seconds: 1), (timer) {
-      if (_countdown > 0) {
-        setState(() {
-          _countdown--;
-        });
-      } else {
-        timer.cancel();
+      // ลืม PIN → ตั้ง PIN ใหม่ (NP โหมด reset) · บัญชียังไม่มี PIN (สมัครใหม่) → ตั้ง PIN (NP) · มีแล้ว → หน้าแรก
+      // ล้างหน้าเบอร์ + PIN ที่อยู่ข้างล่างด้วย กดย้อนกลับจะได้ไม่กลับไปหน้า login
+      final Widget next = widget.mode == OtpMode.forgotPin
+          ? const SetPinPage(mode: SetPinMode.reset)
+          : result.hasPin
+              ? HomeScreen()
+              : const SetPinPage(mode: SetPinMode.first);
+      Navigator.of(context).pushAndRemoveUntil(
+        MaterialPageRoute(builder: (context) => next),
+        (route) => false,
+      );
+    } catch (error) {
+      if (!mounted) return;
+      _stopLoadingDialog(context);
+      final appError = AppError.from(error);
+      if (appError.code == 'OTP_INVALID') {
+        // รหัสผิดแต่ยังลองได้ เปิดช่องกรอกให้ใหม่
+        _showLoginError(appError);
+        _showOtpDialogWithResend();
+        return;
+      }
+      if (appError.code == 'OTP_EXPIRED' || appError.code == 'OTP_TOO_MANY_ATTEMPTS') {
+        // ต้องขอรหัสใหม่: เปิดป๊อปอัปอีกครั้งโดยปุ่ม "ขอรหัสใหม่" กดได้ทันที · รหัสเดิมใช้ไม่ได้แล้ว
+        _timer?.cancel();
         setState(() {
           _isRequestEnabled = true;
+          _countdown = 0;
+          _otpExpiresAt = null;
         });
+        _showLoginError(appError);
+        _showOtpDialogWithResend();
+        return;
       }
-    });
-  }
-
-  void _verifyOTP() async {
-    final pin = _pinController.text;
-    final phoneNumber = _phoneController.text;
-
-    // Demo Mode
-    if (phoneNumber == '0001112345' && pin == '12345') {
-      // ใช้ UserDataManager สำหรับ Demo Mode
-      final demoData = {
-        'phone_number': '0001112345',
-        'token_otp': 'demo_token',
-        'id': '999',
-        'email': 'nick888@hmail.com',
-        'password': '12345',
-        'role': 'customer',
-        'is_admin': false,
-        'name': 'Demo User',
-        'profile_picture': null,
-        'type': 'individual',
-        'address': 'Demo Address',
-        'status': 'active',
-      };
-      
-      await UserDataManager.saveUserData(demoData);
-      
-      print('=== Demo Mode Login ===');
-      print('User ID: 999');
-      print('Phone Number: 0001112345');
-      print('Role: customer');
-      print('Is Admin: false');
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('เข้าสู่ Demo Mode')),
-      );
-
-      Navigator.pushReplacement(
-        context,
-        MaterialPageRoute(
-          builder: (context) => HomeScreen(),
-        ),
-      );
-      return;
-    }
-
-    if (pin.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('กรุณากรอกรหัส PIN')),
-      );
-      return;
-    }
-
-    _startLoadingDialog(context); // เริ่มแสดงสถานะโหลด
-    final response = await _authService.verifyOtp(phoneNumber, pin);
-    _stopLoadingDialog(context); // หยุดแสดงสถานะโหลด
-
-    if (response['success']) {
-      final id = int.tryParse(response['id'].toString()) ?? 0;
-
-      if (id > 0) {
-        // ใช้ข้อมูลจากขั้นตอน phone check แทน response ของ OTP
-        final userDataToSaveMap =
-            Map<String, dynamic>.from(_userDataFromPhoneCheck ?? response);
-        final normalizedPhoneNumber = _normalizePhoneNumber(
-            userDataToSaveMap['phone_number']?.toString());
-        userDataToSaveMap['phone_number'] = normalizedPhoneNumber.isNotEmpty
-            ? normalizedPhoneNumber
-            : _normalizePhoneNumber(phoneNumber);
-        
-        print('=== OTP Verification ===');
-        print('Using data from phone check: ${_userDataFromPhoneCheck != null}');
-        print('OTP Response ID: ${response['id']}');
-        print('Phone Check ID: ${_userDataFromPhoneCheck?['id']}');
-        
-        // ใช้ UserDataManager เพื่อบันทึกข้อมูลการล็อกอิน
-        await UserDataManager.saveUserData(userDataToSaveMap);
-        
-        // ตรวจสอบข้อมูลที่บันทึกจริงจาก SharedPreferences
-        final savedData = await UserDataManager.getUserData();
-        
-        print('=== Raw OTP Response Data ===');
-        print('Response Role: ${response['role']}');
-        print('Response Is Admin: ${response['is_admin']}');
-        print('Response User Type: ${response['user_type']}');
-        
-        print('=== Phone Check Data Used ===');
-        print('Phone Check Role: ${_userDataFromPhoneCheck?['role']}');
-        print('Phone Check Is Admin: ${_userDataFromPhoneCheck?['is_admin']}');
-        print('Phone Check User Type: ${_userDataFromPhoneCheck?['user_type']}');
-        
-        print('=== Saved Data Verification ===');
-        print('Saved Role: ${savedData['role']}');
-        print('Saved Is Admin: ${savedData['is_admin']}');
-        
-        // แสดงข้อมูลที่บันทึก
-        final role = savedData['role'] ?? ''; // ใช้ข้อมูลจาก SharedPreferences
-        final isAdmin = savedData['is_admin'] ?? false; // ใช้ข้อมูลจาก SharedPreferences
-        
-        print('=== OTP Verification Success ===');
-        print('User ID: $id');
-        print('Phone Number: $phoneNumber');
-        print('Role: $role');
-        print('Is Admin: $isAdmin');
-        
-        // ตรวจสอบ role และแสดงข้อความ
-        if (isAdmin) {
-          print('🔴 ADMIN LOGIN DETECTED - จะไปหน้า Admin Dashboard');
-        } else {
-          print('🔵 CUSTOMER LOGIN DETECTED - จะไปหน้า Customer Chat');
-        }
-
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('ยืนยันสำเร็จ!')),
-        );
-
-        Navigator.pushReplacement(
-          context,
-          MaterialPageRoute(
-            builder: (context) => HomeScreen(),
-          ),
-        );
-      } else {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('ยืนยันไม่สำเร็จ กรุณาลองอีกครั้ง')),
-        );
-      }
-    } else {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('ยืนยันไม่สำเร็จ กรุณาลองอีกครั้ง')),
-      );
+      _showLoginError(appError);
     }
   }
 
-  Future<void> _requestNewOTP() async {
-    if (!_isRequestEnabled) return;
+  /// แสดงข้อความจากเซิร์ฟเวอร์ (ภาษาไทยอยู่แล้ว) ถ้าขอถี่เกินบอกว่าต้องรอกี่วินาที
+  /// (details.retry_after ก่อน แล้วค่อย header Retry-After)
+  void _showLoginError(Object error) {
+    final appError = AppError.from(error);
+    final wait = appError.waitFor;
+    final text = wait == null
+        ? appError.message
+        : '${appError.message} (ลองใหม่ได้ใน ${wait.inSeconds} วินาที)';
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(text), backgroundColor: context.bp.bad));
+  }
+  // ===== จบ login ผ่าน cm-api =====
 
-    final phoneNumber = _phoneController.text;
-
-    if (phoneNumber.isEmpty || !RegExp(r'^[0-9]{10}$').hasMatch(phoneNumber)) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('กรุณากรอกเบอร์โทรศัพท์ให้ถูกต้อง')),
-      );
-      return;
-    }
-
-    _startLoadingDialog(context); // เริ่มแสดงสถานะโหลด
-    final newRefno = await _authService.sendOtp(phoneNumber);
-    _stopLoadingDialog(context); // หยุดแสดงสถานะโหลด
-
-    if (newRefno != null) {
-      setState(() {
-        _refno = newRefno['refno']; // อัปเดต refno ใหม่จาก API
-      });
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('OTP ถูกส่งอีกครั้ง: Refno: $_refno')),
-      );
-      _startCountdown();
-    } else {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('ขอรหัสใหม่ไม่สำเร็จ กรุณาลองอีกครั้ง')),
-      );
+  String get _modeTitle {
+    switch (widget.mode) {
+      case OtpMode.signup:
+        return 'สมัครสมาชิก / เข้าด้วย OTP';
+      case OtpMode.forgotPin:
+        return 'ลืม PIN\nยืนยันเบอร์ด้วย OTP แล้วตั้ง PIN ใหม่';
+      case null:
+        return 'เข้าสู่ระบบ';
     }
   }
 
-  void _resetToDefault() {
-    setState(() {
-      _isPhoneLoginMode = false;
-      _isPinVisible = false;
-      _refno = "";
-      _phoneController.clear();
-      _pinController.clear();
-    });
-  }
-
-  // ===== เพิ่มฟังก์ชัน OTP Popup 5 หลัก =====
-  // ปรับฟังก์ชัน showOtpDialog5Digits ให้รับ callback ขอ OTP ใหม่ และ state สำหรับ countdown
-  Future<void> showOtpDialog5Digits(BuildContext context, void Function(String) onVerify, {
-    required VoidCallback onRequestNewOtp,
-    required bool isRequestEnabled,
-    required int countdown,
-  }) async {
-    final List<TextEditingController> controllers =
-        List.generate(5, (_) => TextEditingController());
-    final focusNodes = List.generate(5, (_) => FocusNode());
-
-    void _onChanged(int idx, String value) {
-      if (value.length == 1 && idx < 4) {
-        focusNodes[idx + 1].requestFocus();
-      }
-      if (value.isEmpty && idx > 0) {
-        focusNodes[idx - 1].requestFocus();
-      }
-    }
-
-    int localCountdown = 60;
-    bool localRequestEnabled = false;
-    Timer? timer;
-
-    await showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (context) {
-        return StatefulBuilder(
-          builder: (context, setState) {
-            // เริ่ม timer เฉพาะรอบแรก
-            if (timer == null) {
-              timer = Timer.periodic(Duration(seconds: 1), (t) {
-                if (localCountdown > 0) {
-                  setState(() => localCountdown--);
-                } else {
-                  setState(() => localRequestEnabled = true);
-                  t.cancel();
-                }
-              });
-            }
-            return AlertDialog(
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-              content: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(Icons.lock, size: 40, color: Colors.grey[700]),
-                  SizedBox(height: 16),
-                  Text('Enter your OTP code\nto sign in.', textAlign: TextAlign.center),
-                  SizedBox(height: 16),
-                  // ใน showOtpDialog5Digits ให้เปลี่ยน Container ของแต่ละ TextField เป็นแบบมีเงา ไม่มีขอบ
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: List.generate(5, (idx) {
-                      return Container(
-                        width: 36,
-                        margin: EdgeInsets.symmetric(horizontal: 4),
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(8),
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withOpacity(0.12),
-                              blurRadius: 6,
-                              offset: Offset(0, 2),
-                            ),
-                          ],
-                        ),
-                        child: TextField(
-                          controller: controllers[idx],
-                          focusNode: focusNodes[idx],
-                          maxLength: 1,
-                          textAlign: TextAlign.center,
-                          keyboardType: TextInputType.number,
-                          decoration: InputDecoration(
-                            counterText: '',
-                            border: InputBorder.none,
-                            focusedBorder: InputBorder.none,
-                            enabledBorder: InputBorder.none,
-                            contentPadding: EdgeInsets.zero,
-                          ),
-                          onChanged: (val) => _onChanged(idx, val),
-                        ),
-                      );
-                    }),
-                  ),
-                  SizedBox(height: 20),
-                  ElevatedButton(
-                    onPressed: () {
-                      final otp = controllers.map((c) => c.text).join();
-                      onVerify(otp);
-                      timer?.cancel();
-                      Navigator.of(context).pop();
-                    },
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: Colors.red,
-                      foregroundColor: Colors.white,
-                      minimumSize: Size(double.infinity, 44),
-                    ),
-                    child: Text('Verify'),
-                  ),
-                  SizedBox(height: 10),
-                  ElevatedButton(
-                    onPressed: localRequestEnabled
-                        ? () {
-                            setState(() {
-                              localCountdown = 60;
-                              localRequestEnabled = false;
-                            });
-                            onRequestNewOtp();
-                            // รีเซ็ต timer
-                            timer?.cancel();
-                            timer = Timer.periodic(Duration(seconds: 1), (t) {
-                              if (localCountdown > 0) {
-                                setState(() => localCountdown--);
-                              } else {
-                                setState(() => localRequestEnabled = true);
-                                t.cancel();
-                              }
-                            });
-                          }
-                        : null,
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: localRequestEnabled ? Colors.blue : Colors.grey,
-                      foregroundColor: Colors.white,
-                      minimumSize: Size(double.infinity, 44),
-                    ),
-                    child: Text(
-                      localRequestEnabled
-                          ? 'ขอรหัสใหม่'
-                          : 'รอ $localCountdown s เพื่อขอใหม่ได้',
-                    ),
-                  ),
-                ],
-              ),
-            );
-          },
-        );
-      },
-    );
-    timer?.cancel();
-  }
-  // ===== END เพิ่มฟังก์ชัน OTP Popup 5 หลัก =====
-
-  // เพิ่ม callback สำหรับขอ OTP ใหม่และเปิด dialog ใหม่
-  void _showOtpDialogWithResend() {
-    showOtpDialog5Digits(
-      context,
-      (otp) {
-        _pinController.text = otp;
-        _verifyOTP();
-      },
-      onRequestNewOtp: () async {
-        Navigator.of(context).pop(); // ปิด dialog เดิม
-        await _requestNewOTP(); // ส่ง OTP ใหม่
-        // รอ OTP ส่งเสร็จแล้วเปิด dialog ใหม่ (delay เล็กน้อยเพื่อให้ state หลักอัปเดต)
-        Future.delayed(Duration(milliseconds: 300), () {
-          _showOtpDialogWithResend();
-        });
-      },
-      isRequestEnabled: _isRequestEnabled,
-      countdown: _countdown,
-    );
-  }
+  /// ให้ส่วนที่แยกไป part file (extension) สั่งวาดใหม่ได้ (setState ใช้ได้เฉพาะในคลาส)
+  void _update(VoidCallback fn) => setState(fn);
 
   @override
   void initState() {
     super.initState();
+    if (widget.mode != null) {
+      // เปิดจากหน้าเบอร์ + PIN: เข้าช่องกรอกเบอร์ทันที
+      _isPhoneLoginMode = true;
+      _phoneController.text = widget.initialPhone ?? '';
+    }
     _checkSavedLogin(); // เพิ่มการตรวจสอบข้อมูลการล็อกอินที่บันทึกไว้
   }
 
   // เพิ่มเมธอดใหม่สำหรับตรวจสอบข้อมูลการล็อกอินที่บันทึกไว้
   Future<void> _checkSavedLogin() async {
+    // ทาง cm-api ตรวจ token ที่หน้าเบอร์ + PIN (PinLoginPage) หน้านี้เป็นแค่ทาง OTP
+    if (CmApi.enabled) return;
     final prefs = await SharedPreferences.getInstance();
     final phoneNumber = prefs.getString('phone_number');
     final token = prefs.getString('token_otp');
@@ -877,16 +330,18 @@ class _RequestOtpLoginPageState extends State<RequestOtpLoginPage> {
     if (isdelete == 'true') {
       // ถ้าบัญชีถูกลบแล้ว ให้ล้างข้อมูลและไม่ให้เข้าสู่ระบบ
       await prefs.clear();
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text('บัญชีนี้ถูกลบแล้ว กรุณาติดต่อผู้ดูแลระบบ'),
-          backgroundColor: Colors.red,
+          backgroundColor: context.bp.bad,
         ),
       );
       return;
     }
 
     if (phoneNumber != null && token != null && id != null) {
+      if (!mounted) return;
       // ถ้ามีข้อมูลการล็อกอินที่บันทึกไว้ และบัญชีไม่ถูกลบ ให้ไปที่หน้า HomeScreenCM โดยตรง
       Navigator.pushReplacement(
         context,
@@ -900,6 +355,7 @@ class _RequestOtpLoginPageState extends State<RequestOtpLoginPage> {
   @override
   void dispose() {
     _timer?.cancel();
+    _phoneFocus.dispose();
     _phoneController.dispose();
     _pinController.dispose();
     super.dispose();
@@ -928,37 +384,23 @@ class _RequestOtpLoginPageState extends State<RequestOtpLoginPage> {
                   BackdropFilter(
                     filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
                     child: Container(
-                      color: Colors.white,
+                      color: context.bp.surface,
                     ),
                   ),
-
-                  // ปุ่มย้อนกลับที่มุมขวาบน
-                  if (_isPhoneLoginMode)
-                    Positioned(
-                      top: 40,
-                      right: 20,
-                      child: GestureDetector(
-                        onTap: _resetToDefault,
-                        child: Icon(
-                          Icons.close,
-                          color: context.customTheme.primaryColor,
-                          size: 28,
-                        ),
-                      ),
-                    ),
 
                   // เนื้อหาในหน้า
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 16.0),
+                    // หัวข้อกับช่องกรอกอยู่ติดกันด้านบน ข้อความผู้พัฒนาอยู่ล่างสุด
+                    // (เดิม spaceBetween ดันช่องกรอกลงกลางจอ ครึ่งจอบนว่าง · รายงานไล่ใช้แอป)
                     child: Column(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
                         // โลโก้และข้อความด้านบน
                         Column(
                           children: [
-                            SizedBox(height: 60), // ระยะห่างด้านบน
+                            SizedBox(height: MediaQuery.paddingOf(context).top + 56), // ระยะห่างด้านบน (เว้นแถบสถานะ)
                             Text(
-                              AppTheme.getAppTitle(AppTheme.currentClient),
+                              AppTheme.appTitle,
                               style: TextStyle(
                                 fontSize: 60,
                                 fontWeight: FontWeight.bold,
@@ -967,7 +409,8 @@ class _RequestOtpLoginPageState extends State<RequestOtpLoginPage> {
                             ),
                             SizedBox(height: 10),
                             Text(
-                              "เข้าสู่ระบบ",
+                              _modeTitle,
+                              textAlign: TextAlign.center,
                               style: TextStyle(
                                 fontSize: 18,
                                 color: context.customTheme.primaryColor,
@@ -975,6 +418,7 @@ class _RequestOtpLoginPageState extends State<RequestOtpLoginPage> {
                             ),
                           ],
                         ),
+                        const SizedBox(height: 40),
 
                         // ปุ่มและฟิลด์กรอกข้อมูล
                         Column(
@@ -987,60 +431,22 @@ class _RequestOtpLoginPageState extends State<RequestOtpLoginPage> {
                                     _isPhoneLoginMode = true;
                                   });
                                 },
-                                icon: Icon(Icons.phone, color: Colors.white),
+                                icon: const Icon(Icons.phone),
                                 label: Text("ล็อกอินด้วยเบอร์โทร"),
                                 style: ElevatedButton.styleFrom(
-                                  backgroundColor:
-                                      context.customTheme.primaryColor,
-                                  foregroundColor: Colors.white,
                                   minimumSize: Size(double.infinity, 50),
                                 ),
                               ),
                               SizedBox(height: 10),
-                              // TODO: ปุ่มล็อกอินด้วยอีเมล - ซ่อนไว้สำหรับใช้ในเวอร์ชันหน้าหรือระบบคูปอง
-                              // ปุ่มล็อกอินด้วยอีเมล
-                              // ElevatedButton.icon(
-                              //   onPressed: () {
-                              //     Navigator.push(
-                              //       context,
-                              //       MaterialPageRoute(
-                              //         builder: (context) => EmailLoginPage(),
-                              //       ),
-                              //     );
-                              //   },
-                              //   icon: Icon(Icons.email, color: Colors.white),
-                              //   label: Text("ล็อกอินด้วยอีเมล"),
-                              //   style: ElevatedButton.styleFrom(
-                              //     backgroundColor: Colors.blue,
-                              //     foregroundColor: Colors.white,
-                              //     minimumSize: Size(double.infinity, 50),
-                              //   ),
-                              // ),
-                              // SizedBox(height: 10),
                             ],
                             if (_isPhoneLoginMode) ...[
                               TextField(
                                 controller: _phoneController,
-                                decoration: InputDecoration(
+                                focusNode: _phoneFocus,
+                                // กรอบ/พื้นมาจาก InputDecorationTheme ของธีม เหมือนช่องกรอกหน้าอื่น
+                                decoration: const InputDecoration(
                                   labelText: 'กรอกเบอร์โทรศัพท์',
-                                  filled: true,
-                                  fillColor: Colors.white.withOpacity(0.5),
-                                  floatingLabelBehavior:
-                                      FloatingLabelBehavior.auto,
-                                  focusedBorder: OutlineInputBorder(
-                                    borderSide: BorderSide(
-                                        color:
-                                            context.customTheme.primaryColor),
-                                    borderRadius: BorderRadius.circular(8),
-                                  ),
-                                  enabledBorder: OutlineInputBorder(
-                                    borderSide: BorderSide(
-                                        color: context.customTheme.primaryColor
-                                            .withOpacity(0.5)),
-                                    borderRadius: BorderRadius.circular(8),
-                                  ),
-                                  labelStyle: TextStyle(
-                                      color: context.customTheme.primaryColor),
+                                  prefixIcon: Icon(Icons.phone_iphone),
                                 ),
                                 keyboardType: TextInputType.phone,
                               ),
@@ -1048,15 +454,9 @@ class _RequestOtpLoginPageState extends State<RequestOtpLoginPage> {
                               ElevatedButton(
                                 onPressed: _submitPhoneNumber,
                                 style: ElevatedButton.styleFrom(
-                                  backgroundColor:
-                                      context.customTheme.primaryColor,
-                                  foregroundColor: Colors.white,
                                   minimumSize: Size(double.infinity, 50),
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(8),
-                                  ),
                                 ),
-                                child: Text("ตกลง"),
+                                child: Text(widget.mode != null ? "ขอรหัส OTP" : "ตกลง"),
                               ),
                               if (_refno.isNotEmpty) ...[
                                 SizedBox(height: 20),
@@ -1072,31 +472,11 @@ class _RequestOtpLoginPageState extends State<RequestOtpLoginPage> {
                                 // ลบปุ่มกรอก OTP ออก (ไม่ต้องให้ผู้ใช้กดเอง)
                               ],
                               SizedBox(height: 10),
-                              // TODO: ปุ่มกลับไปล็อกอินด้วยอีเมล - ซ่อนไว้สำหรับใช้ในเวอร์ชันหน้าหรือระบบคูปอง
-                              // ปุ่มกลับไปล็อกอินด้วยอีเมล
-                              // OutlinedButton.icon(
-                              //   onPressed: () {
-                              //     Navigator.push(
-                              //       context,
-                              //       MaterialPageRoute(
-                              //         builder: (context) => EmailLoginPage(),
-                              //       ),
-                              //     );
-                              //   },
-                              //   icon: Icon(Icons.email, color: Colors.blue),
-                              //   label: Text("ล็อกอินด้วยอีเมล"),
-                              //   style: OutlinedButton.styleFrom(
-                              //     foregroundColor: Colors.blue,
-                              //     side: BorderSide(color: Colors.blue),
-                              //     minimumSize: Size(double.infinity, 50),
-                              //     shape: RoundedRectangleBorder(
-                              //       borderRadius: BorderRadius.circular(8),
-                              //     ),
-                              //   ),
-                              // ),
                             ],
                           ],
                         ),
+                        const Spacer(),
+                        const SizedBox(height: 24),
 
                         // ข้อความเงื่อนไขการใช้งาน
                         Column(
@@ -1118,6 +498,17 @@ class _RequestOtpLoginPageState extends State<RequestOtpLoginPage> {
                       ],
                     ),
                   ),
+                  // ปุ่มปิดมุมขวาบน: อยู่ใต้แถบสถานะ/Dynamic Island เสมอ (เดิม top: 40 คร่อมแถบสถานะ iOS แตะไม่ติด)
+                  if (_isPhoneLoginMode)
+                    Positioned(
+                      top: MediaQuery.paddingOf(context).top + 4,
+                      right: 8,
+                      child: IconButton(
+                        tooltip: 'ปิด',
+                        onPressed: widget.mode != null ? () => Navigator.of(context).pop() : _resetToDefault,
+                        icon: Icon(Icons.close, color: context.bp.isDark ? context.bp.accent : context.bp.primary, size: 28),
+                      ),
+                    ),
                 ],
               ),
             ),

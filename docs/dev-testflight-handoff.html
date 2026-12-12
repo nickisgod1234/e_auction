@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ส่งต่อทีม dev · ขึ้นทดสอบรอบแรก iOS + Android (ชี้เซิร์ฟเวอร์ dev)</title>
+<!-- เอกสารส่งต่อทีม dev: ขั้นตอนขึ้น TestFlight (iOS) และ Play Internal testing (Android) ทีละข้อ พร้อมที่อยู่ไฟล์และบรรทัด · ดับเบิลคลิกเปิดได้ (file://) -->
+<style>
+:root{--bg:#1e1e1e;--card:#2a2a2a;--card2:#323232;--line:#3d3d3d;--fg:#e8e6e3;--muted:#a19c95;--accent:#d9a441;--ok:#5fb87a;--bad:#e06c5a;--warn:#d9822b}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font-family:"Prompt",system-ui,sans-serif;font-size:15px;line-height:1.7}
+main{max-width:920px;margin:0 auto;padding:28px 20px 60px}
+h1{font-size:24px;margin:0 0 4px}
+h2{font-size:18px;margin:32px 0 10px;padding-top:8px;border-top:1px solid var(--line)}
+h3{font-size:15.5px;margin:18px 0 6px;color:var(--accent)}
+.muted{color:var(--muted)}
+code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px;background:var(--card2);padding:1px 6px;border-radius:4px;overflow-wrap:anywhere}
+pre{background:#161616;border:1px solid var(--line);border-radius:8px;padding:12px 14px;overflow-x:auto;font-size:13px;line-height:1.55}
+pre code{background:none;padding:0}
+.box{background:var(--card);border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:10px;padding:12px 16px;margin:12px 0}
+.box.bad{border-left-color:var(--bad);background:#3a2320}
+.box.warn{border-left-color:var(--warn);background:#3a2c1c}
+ol.steps{padding-left:22px}
+ol.steps>li{margin:0 0 14px}
+table{width:100%;border-collapse:collapse;margin:8px 0;font-size:14px}
+th,td{border:1px solid var(--line);padding:7px 10px;text-align:left;vertical-align:top}
+th{background:var(--card2);font-weight:600}
+.os{display:inline-block;font-size:12px;padding:0 8px;border-radius:9px;margin-right:6px;vertical-align:2px;border:1px solid var(--line)}
+.ios{background:#2b2f3a;color:#c9d2e6}.and{background:#25352a;color:#a9dcb5}
+</style>
+</head>
+<body>
+<main>
+<h1>ขึ้นทดสอบรอบแรก · แอป BidDee · iOS + Android</h1>
+<p class="muted">เอกสารส่งต่อทีม dev · อัปเดต 12 ธ.ค. 2026 · iOS ผ่าน <b>TestFlight</b> · Android ผ่าน <b>Google Play Internal testing</b> · ทั้ง 2 ตัวชี้ <b>เซิร์ฟเวอร์ dev</b> (ข้อมูลทดสอบ ไม่กระทบลูกค้า)</p>
+
+<div class="box bad">
+<b>ห้าม 3 ข้อ (ทั้ง 2 OS)</b>
+<ol>
+<li>ห้าม build โดยไม่ใส่ <code>--dart-define=CM_API_BASE=...</code> → แอปจะเรียก <b>ระบบเดิมที่ลูกค้าใช้อยู่</b> (เสนอราคา/ลงขายเข้าระบบจริงทันที)</li>
+<li>ห้ามส่ง build นี้ขึ้นสโตร์จริง: iOS ห้ามกด <b>Submit for Review</b> · Android ห้ามปล่อยเข้า <b>Production</b> / Closed / Open testing (ใช้ Internal testing เท่านั้น)</li>
+<li>ห้ามแก้ที่อยู่เซิร์ฟเวอร์ลงในโค้ด (ฮาร์ดโค้ด) ให้ส่งผ่าน <code>--dart-define</code> เท่านั้น</li>
+</ol>
+</div>
+
+<h2>0. ภาพรวม</h2>
+<table>
+<tr><th>อะไร</th><th>iOS</th><th>Android</th></tr>
+<tr><td>repo</td><td colspan="2"><code>github.com/nickisgod1234/e_auction</code> branch <code>dev</code></td></tr>
+<tr><td>รหัสแอป</td><td>Bundle ID <code>com.cloudmate.th.eauction</code></td><td>applicationId <code>com.cloudmate.th.e_auction</code> (มีขีดล่าง)</td></tr>
+<tr><td>บัญชีสโตร์</td><td>Apple Team <code>CPXRSK92DT</code></td><td>บัญชี Play Console ที่ส่ง BidDee อยู่</td></tr>
+<tr><td>เวอร์ชันในสโตร์ตอนนี้</td><td colspan="2">1.1.1 บิลด์ 24 (commit <code>b7efae7</code> ของ branch dev เดิม)</td></tr>
+<tr><td>เวอร์ชันรอบนี้</td><td colspan="2"><code>1.1.1+25</code> (iOS build 25 · Android versionCode 25)</td></tr>
+<tr><td>เซิร์ฟเวอร์</td><td colspan="2"><code>https://dev.cm-mecustomers.com/cm-api/api/v1</code></td></tr>
+<tr><td>Firebase project</td><td colspan="2"><code>biddee-d36a5</code> (ไม่ใช่ hrcloudmate เดิม)</td></tr>
+</table>
+
+<h2>1. เตรียมเครื่อง</h2>
+<h3>ทั้ง 2 OS</h3>
+<ol class="steps">
+<li><b>Flutter 3.27.4 / Dart 3.6.2 เท่านั้น</b> ห้ามอัปเกรด (รุ่นใหม่ build ไม่ผ่าน: <code>font_awesome_flutter</code>, <code>google_fonts</code>, <code>local_auth</code> พัง)
+<pre><code>flutter --version   # ต้องขึ้น Flutter 3.27.4</code></pre>
+ถ้าไม่ใช่: <code>cd &lt;ที่ลง flutter&gt; &amp;&amp; git checkout 3.27.4 &amp;&amp; flutter --version</code></li>
+</ol>
+<h3><span class="os ios">iOS</span>ต้องใช้ Mac</h3>
+<ol class="steps">
+<li><b>CocoaPods 1.17.0</b> (<code>pod --version</code>) · รุ่นอื่นใช้ได้ แต่ checksum ใน <code>ios/Podfile.lock</code> จะเปลี่ยน → <b>อย่า commit ไฟล์นั้น</b> ถ้าไม่ได้ตั้งใจเปลี่ยน pod</li>
+<li><b>Xcode</b> (เครื่องเราใช้ 27.2 · iOS ขั้นต่ำ 15.0 ตั้งใน <code>ios/Podfile</code> บรรทัด 1)</li>
+<li><b>Apple ID ใน Xcode:</b> Xcode → <b>Settings…</b> → <b>Accounts</b> → <b>+</b> → Apple ID ในทีม <code>CPXRSK92DT</code> สิทธิ์ <b>Admin</b> หรือ <b>App Manager</b></li>
+</ol>
+<h3><span class="os and">Android</span>Mac หรือ Windows ก็ได้</h3>
+<ol class="steps">
+<li><b>JDK 17</b> และ Android SDK (compileSdk/targetSdk 36 · minSdk 30 ตั้งใน <code>android/app/build.gradle</code> บรรทัด 34, 52–53)</li>
+<li><b><code>android/gradle.properties</code> บรรทัด 5</b> <code>org.gradle.java.home=...</code> เป็นที่อยู่ JDK 17 บนเครื่องของเจ้าของ (Homebrew บน Mac) · ถ้าเครื่องคุณอยู่ที่อื่น ให้แก้เป็นที่อยู่ JDK 17 ของเครื่องคุณ (หรือลบบรรทัดนี้แล้วใช้ <code>JAVA_HOME</code>) <b>แก้ในเครื่องอย่างเดียว ไม่ต้อง commit</b></li>
+<li><b>keystore สำหรับเซ็นแอป (upload key)</b> ตัวเดียวกับที่เคยอัปโหลด BidDee ขึ้น Play · สร้างไฟล์ <code>android/key.properties</code> (ไฟล์นี้อยู่ใน <code>.gitignore</code> ห้าม commit):
+<pre><code>storeFile=&lt;ที่อยู่ไฟล์ .jks หรือ .keystore แบบเต็ม&gt;
+storePassword=&lt;รหัส keystore&gt;
+keyAlias=&lt;ชื่อ alias&gt;
+keyPassword=&lt;รหัส key&gt;</code></pre>
+<code>android/app/build.gradle</code> อ่านไฟล์นี้ที่บรรทัด 26–29 และใช้เซ็น release ที่บรรทัด 63–76 (<code>signingConfig = signingConfigs.release</code>)<br>
+ถ้าหา keystore เดิมไม่เจอ แต่ Play เปิด <b>Play App Signing</b> ไว้: เจ้าของบัญชี Play ขอเปลี่ยน upload key ได้ที่ Play Console → BidDee → <b>Test and release → App integrity → App signing</b> → Request upload key reset</li>
+</ol>
+
+<h2>2. ดึงโค้ดและติดตั้ง</h2>
+<pre><code>git clone https://github.com/nickisgod1234/e_auction.git   # ถ้ามี repo อยู่แล้ว: git fetch origin
+cd e_auction
+git checkout dev
+git pull origin dev
+flutter pub get
+
+# iOS เท่านั้น (บน Mac)
+cd ios
+LANG=en_US.UTF-8 pod install     # ต้องมี LANG ไม่งั้น pod error เรื่อง UTF-8
+cd ..</code></pre>
+<div class="box warn"><code>flutter pub get</code> แล้ว <code>pubspec.lock</code> หรือ <code>analysis_options.yaml</code> เปลี่ยน = ใช้ Flutter ผิดรุ่น กลับไปข้อ 1</div>
+
+<h2>3. เลขบิลด์ (ตรวจอย่างเดียว ขึ้นไว้ให้แล้ว)</h2>
+<h3><code>pubspec.yaml</code> บรรทัด 19</h3>
+<pre><code>version: 1.1.1+25</code></pre>
+<p>เลขหลัง <code>+</code> คือ build number ของ iOS และ versionCode ของ Android (<code>android/app/build.gradle</code> บรรทัด 54 อ่านจากตรงนี้) · branch <code>dev</code> ขึ้นเป็น 25 ไว้แล้ว ไม่ต้องแก้<br>
+<b>ยกเว้น</b> มีเลข 25 ขึ้นไปอยู่แล้วในสโตร์ใดสโตร์หนึ่ง:</p>
+<ul>
+<li><span class="os ios">iOS</span>App Store Connect → Apps → BidDee → <b>TestFlight</b> → iOS Builds</li>
+<li><span class="os and">Android</span>Play Console → BidDee → <b>Test and release → Latest releases and bundles</b> (หรือ App bundle explorer) ดู version code สูงสุด</li>
+</ul>
+<p>ให้ใช้เลขถัดจากเลขสูงสุดของทั้ง 2 สโตร์ แล้ว commit แยก ข้อความ <code>ขึ้นเวอร์ชัน 1.1.1 บิลด์ N เพื่อส่งทดสอบ</code> · อัปโหลดเลขเดิมซ้ำไม่ได้ทั้ง 2 สโตร์</p>
+
+<h2>4. ไฟล์ที่ต้อง "ตรวจ" (ไม่ต้องแก้ ถ้าตรงตามนี้)</h2>
+<table>
+<tr><th>OS</th><th>ไฟล์ / จุด</th><th>ต้องเป็น</th></tr>
+<tr><td>ทั้งคู่</td><td><code>lib/core/cm_api.dart</code> บรรทัด 16</td><td><code>static String baseUrl = const String.fromEnvironment('CM_API_BASE');</code> · ที่อยู่มาจาก <code>--dart-define</code> ตอน build (ว่าง = ระบบเดิม)</td></tr>
+<tr><td><span class="os ios">iOS</span></td><td><code>ios/Runner/GoogleService-Info.plist</code></td><td><code>PROJECT_ID</code> = <code>biddee-d36a5</code> · <code>BUNDLE_ID</code> = <code>com.cloudmate.th.eauction</code></td></tr>
+<tr><td><span class="os ios">iOS</span></td><td><code>ios/Runner/Runner.entitlements</code></td><td><code>aps-environment</code> = <code>production</code></td></tr>
+<tr><td><span class="os ios">iOS</span></td><td><code>ios/Runner/Info.plist</code> บรรทัด 90–93</td><td><code>UIBackgroundModes</code> มี <code>remote-notification</code></td></tr>
+<tr><td><span class="os ios">iOS</span></td><td>Xcode → เปิด <code>ios/Runner.xcworkspace</code> (ไม่ใช่ .xcodeproj) → target <b>Runner</b> → <b>Signing &amp; Capabilities</b></td><td><b>Automatically manage signing</b> ติ๊ก · Team = <code>CPXRSK92DT</code> · Bundle Identifier = <code>com.cloudmate.th.eauction</code> · มี <b>Push Notifications</b> และ <b>Background Modes → Remote notifications</b> · ไม่มีข้อความแดง</td></tr>
+<tr><td><span class="os and">Android</span></td><td><code>android/app/google-services.json</code></td><td><code>project_id</code> = <code>biddee-d36a5</code> · <code>package_name</code> = <code>com.cloudmate.th.e_auction</code></td></tr>
+<tr><td><span class="os and">Android</span></td><td><code>android/app/build.gradle</code> บรรทัด 49</td><td><code>applicationId = "com.cloudmate.th.e_auction"</code></td></tr>
+<tr><td><span class="os and">Android</span></td><td><code>android/app/src/main/AndroidManifest.xml</code> บรรทัด 2–4</td><td>มีสิทธิ์ <code>INTERNET</code> <code>ACCESS_NETWORK_STATE</code> <code>POST_NOTIFICATIONS</code></td></tr>
+<tr><td><span class="os and">Android</span></td><td><code>android/key.properties</code></td><td>มีอยู่และชี้ keystore ที่ถูกต้อง (ข้อ 1)</td></tr>
+</table>
+
+<h2>5. Build</h2>
+<p>รันที่โฟลเดอร์บนสุดของ repo</p>
+<h3><span class="os ios">iOS</span>(ราว 2–5 นาที)</h3>
+<pre><code>flutter build ipa --release \
+  --dart-define=CM_API_BASE=https://dev.cm-mecustomers.com/cm-api/api/v1</code></pre>
+<ul>
+<li><code>build/ios/archive/Runner.xcarchive</code> ← ใช้ข้อ 6</li>
+<li><code>build/ios/ipa/*.ipa</code> ← ใช้ถ้าอัปโหลดด้วย Transporter</li>
+</ul>
+<div class="box warn"><b>ห้ามใช้ Xcode → Product → Archive ตรงๆ แทนคำสั่งนี้</b> เพราะ Xcode ไม่รู้ค่า <code>--dart-define</code> (ใช้ค่าจาก build ครั้งล่าสุดที่เก็บใน <code>ios/Flutter/Generated.xcconfig</code>) ถ้าเคย build แบบไม่ใส่ค่า → ได้แอปที่ชี้ระบบเดิม</div>
+<p>ตรวจว่าชี้ตัว dev จริง:</p>
+<pre><code>grep DART_DEFINES ios/Flutter/Generated.xcconfig
+echo '&lt;ค่าหลัง = &gt;' | tr ',' '\n' | base64 -D     # Windows ไม่ต้องทำ (iOS build บน Mac เท่านั้น)
+# ต้องเห็น: CM_API_BASE=https://dev.cm-mecustomers.com/cm-api/api/v1</code></pre>
+
+<h3><span class="os and">Android</span>(ราว 3–6 นาที)</h3>
+<pre><code>flutter build appbundle --release \
+  --dart-define=CM_API_BASE=https://dev.cm-mecustomers.com/cm-api/api/v1</code></pre>
+<p class="muted">Windows (PowerShell/cmd) พิมพ์บรรทัดเดียว ไม่ต้องใส่ <code>\</code></p>
+<ul>
+<li><code>build/app/outputs/bundle/release/app-release.aab</code> ← ใช้ข้อ 6</li>
+</ul>
+<div class="box warn">ขึ้น error เรื่อง signing / <code>storeFile</code> = ไม่มี <code>android/key.properties</code> หรือที่อยู่ไฟล์ keystore ผิด (ข้อ 1)</div>
+<p>ตรวจว่าเซ็นด้วย upload key ที่ถูก:</p>
+<pre><code>keytool -printcert -jarfile build/app/outputs/bundle/release/app-release.aab
+# SHA1 ต้องตรงกับ "Upload key certificate" ใน Play Console → App integrity → App signing</code></pre>
+
+<h2>6. อัปโหลด</h2>
+<h3><span class="os ios">iOS</span>App Store Connect</h3>
+<ol class="steps">
+<li><code>open build/ios/archive/Runner.xcarchive</code> (Xcode เปิดหน้าต่าง <b>Organizer</b>)</li>
+<li>เลือก archive ล่าสุด → <b>Distribute App</b> → <b>App Store Connect</b> → <b>Upload</b> (บาง Xcode เป็นปุ่ม <b>TestFlight &amp; App Store</b>)</li>
+<li>Signing: <b>Automatically manage signing</b> → Next → <b>Upload</b> (Mac ถามรหัส keychain ให้ใส่รหัสเครื่องแล้วกด Always Allow)</li>
+<li>รอขึ้น "Upload Successful" · ทางเลือก: แอป <b>Transporter</b> ลากไฟล์ <code>build/ios/ipa/*.ipa</code> → Deliver</li>
+</ol>
+<h3><span class="os and">Android</span>Play Console</h3>
+<ol class="steps">
+<li><code>play.google.com/console</code> → <b>BidDee</b> → <b>Test and release → Testing → Internal testing</b></li>
+<li><b>Create new release</b> → ลากไฟล์ <code>app-release.aab</code> ใส่ช่อง App bundles</li>
+<li>Release name: <code>1.1.1 (25) dev</code> · Release notes (th-TH): <code>ทดสอบ · เซิร์ฟเวอร์ dev · ข้อมูลไม่ใช่ของจริง ไม่กระทบลูกค้า</code></li>
+<li><b>Next</b> → อ่านคำเตือน (ถ้ามีเรื่อง Data safety / สิทธิ์ใหม่ ให้แจ้งเจ้าของระบบ ไม่ต้องแก้เอง) → <b>Save and publish</b> (เฉพาะแท็บ Internal testing)</li>
+</ol>
+
+<h2>7. เชิญผู้ทดสอบ</h2>
+<h3><span class="os ios">iOS</span>TestFlight</h3>
+<ol class="steps">
+<li>App Store Connect → BidDee → <b>TestFlight</b> → รอ build 1.1.1 (25) พ้น Processing (5–30 นาที)</li>
+<li>ขึ้น <b>Missing Compliance</b> → <b>Manage</b> → ใช้แค่การเข้ารหัสมาตรฐาน (HTTPS) → None of the algorithms mentioned above</li>
+<li><b>Internal Testing</b> → สร้างกลุ่ม (เช่น "ทีม BidDee") → เพิ่มผู้ทดสอบ (ต้องเป็นผู้ใช้ใน App Store Connect ของทีม) → เพิ่ม build 1.1.1 (25)</li>
+<li>ช่อง <b>What to Test</b>: <code>ทดสอบ · เซิร์ฟเวอร์ dev · ข้อมูลไม่ใช่ของจริง ไม่กระทบลูกค้า</code></li>
+<li>ผู้ทดสอบลงแอป <b>TestFlight</b> แล้วกดรับคำเชิญทางอีเมล · Internal ไม่ต้องรอ Apple ตรวจ</li>
+</ol>
+<h3><span class="os and">Android</span>Internal testing</h3>
+<ol class="steps">
+<li>Internal testing → แท็บ <b>Testers</b> → สร้างรายชื่อ (เช่น "ทีม BidDee") ใส่อีเมล Google ของผู้ทดสอบ (สูงสุด 100 คน) → Save</li>
+<li>คัดลอก <b>Join on the web</b> (ลิงก์รับคำเชิญ) ส่งให้ผู้ทดสอบ</li>
+<li>ผู้ทดสอบเปิดลิงก์ด้วยบัญชี Google เดียวกับที่ใช้ใน Play Store บนมือถือ → <b>Become a tester</b> → กดลิงก์ไปหน้า Play Store → <b>อัปเดต/ติดตั้ง</b> · Internal ไม่ต้องรอ Google ตรวจ (ขึ้นภายในไม่กี่นาที)</li>
+<li>เครื่องที่มี BidDee จาก Play อยู่แล้วจะได้เป็น "อัปเดต" ทับของเดิม (เซ็นด้วยคีย์เดียวกัน)</li>
+</ol>
+
+<h2>8. ผู้ทดสอบ login อย่างไร (เจ้าของระบบต้องตัดสิน)</h2>
+<div class="box warn">
+เซิร์ฟเวอร์ตัว dev ยังไม่ส่ง SMS จริง → ผู้ทดสอบที่ login ด้วยเบอร์อาจ <b>ไม่ได้รับ OTP</b> (ทั้ง 2 OS)<br>
+ก่อนเชิญผู้ทดสอบ ให้สอบถามเจ้าของระบบว่าจะให้ login ด้วยวิธีใด · ทีม dev ไม่ต้องตั้งค่าฝั่งเซิร์ฟเวอร์เอง
+</div>
+
+<h2>9. ตรวจหลังลงแอป (ทำทั้ง iPhone และ Android อย่างน้อย OS ละ 1 เครื่อง)</h2>
+<ol class="steps">
+<li>ด้านบนแอปมีแถบส้ม <b>"ทดสอบ · เซิร์ฟเวอร์ dev"</b> · ถ้าไม่มี = build ผิด (ไม่ได้ใส่ <code>--dart-define</code>) ให้ถอนออกจากสโตร์ทดสอบทันที</li>
+<li>เปิดแอป → ขอสิทธิ์แจ้งเตือน → กดอนุญาต (Android 13 ขึ้นไปมีป๊อปอัปเหมือน iOS)</li>
+<li>login ได้ เห็นรายการประมูล (ข้อมูลของตัว dev)</li>
+<li>หน้า login แสดงเลขเวอร์ชัน 1.1.1 (25)</li>
+<li>แจ้งผลกลับเจ้าของระบบ · แอปพัง รายงานเข้า Firebase Crashlytics ของ project <code>biddee-d36a5</code> (แยกแอป iOS / Android)</li>
+<li>ส่งคู่มือทดสอบ <code>docs/tester-guide-testflight.html</code> ให้ทีมทดสอบ (มีทั้ง iPhone และ Android)</li>
+</ol>
+</main>
+</body>
+</html>

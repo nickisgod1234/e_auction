@@ -62,8 +62,8 @@ Widget สำหรับแสดงการประมูลในรูป�
 ### 4. `auction_dialogs.dart`
 Dialog ต่างๆ สำหรับการประมูล (มีอยู่เดิม)
 
-### 5. `my_auctions_widget.dart`
-Widget สำหรับแสดงการประมูลของฉัน (มีอยู่เดิม)
+### 5. `my_auctions_widgets.dart` / `my_auctions_dialogs.dart`
+หน้าประมูลของฉัน: `my_auctions_widgets.dart` การ์ดรายการ (กำลังประมูล / ชนะ) · `my_auctions_dialogs.dart` dialog ชำระเงิน กรอกที่อยู่ผู้ชนะ และช่องกรอกที่ใช้ร่วม (L2 29 พ.ย. 2026: เดิม `my_auctions_widget.dart` มีการ์ดชุดซ้ำที่ไม่มีใครใช้ ลบแล้ว)
 
 ### 6. `loading_overlay.dart`
 Widget สำหรับแสดง loading overlay (มีอยู่เดิม)

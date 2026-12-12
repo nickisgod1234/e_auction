@@ -99,21 +99,27 @@ fileprivate func installPushChannel(on controller: FlutterViewController) {
             result(message ?? lastApnsError)
           }
         }
+        // ไม่ขอสิทธิ์ตรงนี้แล้ว ให้ NotificationPermission ฝั่ง Dart ขอในจังหวะที่เหมาะ (ข้อ N1)
+        // APNs token ได้มาโดยไม่ต้องรอสิทธิ์ จึงสมัครหัวข้อไว้ก่อนได้
         switch settings.authorizationStatus {
         case .denied:
           finish("การแจ้งเตือนถูกปิดในตั้งค่าของ iPhone")
-        case .notDetermined:
-          center.requestAuthorization(options: [.alert, .badge, .sound]) { granted, error in
-            if let error {
-              finish(error.localizedDescription)
-              return
-            }
-            finish(granted ? nil : "ยังไม่อนุญาตการแจ้งเตือน")
-          }
         default:
           finish(nil)
         }
       }
+      return
+    }
+    if call.method == "openNotificationSettings" {
+      // iOS 16 ขึ้นไปเปิดหน้าการแจ้งเตือนของแอปได้ตรงๆ รุ่นเก่าเปิดหน้าตั้งค่าของแอป
+      var link = UIApplication.openSettingsURLString
+      if #available(iOS 16.0, *) {
+        link = UIApplication.openNotificationSettingsURLString
+      }
+      if let url = URL(string: link) {
+        UIApplication.shared.open(url)
+      }
+      result(nil)
       return
     }
     result(FlutterMethodNotImplemented)

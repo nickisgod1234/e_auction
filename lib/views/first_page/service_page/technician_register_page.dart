@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:e_auction/theme/bid_palette.dart';
 
 import 'package:e_auction/models/technician_profile.dart';
 import 'package:e_auction/views/first_page/service_page/technician_image.dart';
@@ -198,18 +199,16 @@ class _TechnicianRegisterPageState extends State<TechnicianRegisterPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFFF3F4F6),
+      backgroundColor: context.bp.bg,
       appBar: AppBar(
         title: Text(
           widget.existing == null ? 'ลงทะเบียนเป็นช่าง' : 'แก้ไขประวัติช่าง',
           style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
         ),
-        backgroundColor: Colors.white,
-        foregroundColor: Colors.black,
         elevation: 0,
-        bottom: const PreferredSize(
+        bottom: PreferredSize(
           preferredSize: Size.fromHeight(1),
-          child: Divider(height: 1, color: Color(0xFFE5E7EB)),
+          child: Divider(height: 1, color: context.bp.line),
         ),
       ),
       body: Column(
@@ -293,8 +292,8 @@ class _TechnicianRegisterPageState extends State<TechnicianRegisterPage> {
                       onPressed: _addJob,
                       style: OutlinedButton.styleFrom(
                         minimumSize: const Size.fromHeight(44),
-                        foregroundColor: Colors.black87,
-                        side: const BorderSide(color: Color(0xFFD1D5DB)),
+                        foregroundColor: context.bp.text,
+                        side: BorderSide(color: context.bp.line),
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(8),
                         ),
@@ -308,7 +307,7 @@ class _TechnicianRegisterPageState extends State<TechnicianRegisterPage> {
             ),
           ),
           Material(
-            color: Colors.white,
+            color: context.bp.surface,
             elevation: 8,
             child: SafeArea(
               top: false,
@@ -316,21 +315,14 @@ class _TechnicianRegisterPageState extends State<TechnicianRegisterPage> {
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
                 child: FilledButton(
                   onPressed: _isSaving ? null : _submit,
-                  style: FilledButton.styleFrom(
-                    backgroundColor: context.customTheme.primaryColor,
-                    foregroundColor: Colors.white,
-                    minimumSize: const Size.fromHeight(48),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                  ),
+                  style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
                   child: _isSaving
-                      ? const SizedBox(
+                      ? SizedBox(
                           width: 22,
                           height: 22,
                           child: CircularProgressIndicator(
                             strokeWidth: 2,
-                            color: Colors.white,
+                            color: context.bp.muted,
                           ),
                         )
                       : const Text('ส่งให้เจ้าหน้าที่ตรวจ'),
@@ -352,9 +344,9 @@ class _TechnicianRegisterPageState extends State<TechnicianRegisterPage> {
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: context.bp.surface,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: const Color(0xFFE5E7EB)),
+        border: Border.all(color: context.bp.line),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -366,7 +358,7 @@ class _TechnicianRegisterPageState extends State<TechnicianRegisterPage> {
           const SizedBox(height: 4),
           Text(
             note,
-            style: const TextStyle(fontSize: 13, height: 1.4, color: Color(0xFFB0B7C3)),
+            style: TextStyle(fontSize: 13, height: 1.4, color: context.bp.faint),
           ),
           const SizedBox(height: 12),
           ...children,
@@ -379,9 +371,9 @@ class _TechnicianRegisterPageState extends State<TechnicianRegisterPage> {
     return Container(
       padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
       decoration: BoxDecoration(
-        color: const Color(0xFFF9FAFB),
+        color: context.bp.surfaceAlt,
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: const Color(0xFFE5E7EB)),
+        border: Border.all(color: context.bp.line),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -493,18 +485,18 @@ class _TechnicianRegisterPageState extends State<TechnicianRegisterPage> {
         height: 96,
         alignment: Alignment.center,
         decoration: BoxDecoration(
-          color: const Color(0xFFF9FAFB),
+          color: context.bp.surfaceAlt,
           borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: const Color(0xFFD1D5DB)),
+          border: Border.all(color: context.bp.line),
         ),
-        child: const Column(
+        child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(Icons.upload_outlined, color: Color(0xFF4B5563)),
+            Icon(Icons.upload_outlined, color: context.bp.muted),
             SizedBox(height: 4),
             Text(
               'แนบรูป',
-              style: TextStyle(fontSize: 12, color: Color(0xFF4B5563)),
+              style: TextStyle(fontSize: 12, color: context.bp.muted),
             ),
           ],
         ),
@@ -521,7 +513,7 @@ class _TechnicianRegisterPageState extends State<TechnicianRegisterPage> {
     TextInputType keyboard = TextInputType.text,
     List<TextInputFormatter>? formats,
   }) {
-    final borderColor = const Color(0xFFD1D5DB);
+    final borderColor = context.bp.line;
     final radius = BorderRadius.circular(8);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -532,9 +524,9 @@ class _TechnicianRegisterPageState extends State<TechnicianRegisterPage> {
             style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
             children: [
               if (required)
-                const TextSpan(
+                TextSpan(
                   text: ' *',
-                  style: TextStyle(color: Colors.red),
+                  style: TextStyle(color: context.bp.bad),
                 ),
             ],
           ),
@@ -546,10 +538,10 @@ class _TechnicianRegisterPageState extends State<TechnicianRegisterPage> {
           inputFormatters: formats,
           decoration: InputDecoration(
             hintText: hint,
-            hintStyle: const TextStyle(color: Color(0xFFB0B7C3)),
+            hintStyle: TextStyle(color: context.bp.faint),
             suffixText: suffix,
             filled: true,
-            fillColor: Colors.white,
+            fillColor: context.bp.surface,
             isDense: true,
             contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
             border: OutlineInputBorder(borderRadius: radius, borderSide: BorderSide(color: borderColor)),

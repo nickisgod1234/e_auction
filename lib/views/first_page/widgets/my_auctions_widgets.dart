@@ -1,49 +1,28 @@
 import 'package:flutter/material.dart';
-import 'package:cached_network_image/cached_network_image.dart';
-import 'package:intl/intl.dart';
+import 'package:e_auction/theme/theme_controller.dart';
+import 'package:e_auction/theme/bid_palette.dart';
+import 'package:e_auction/core/app_log.dart';
 import 'dart:async';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:e_auction/services/auth_service/auth_service.dart';
 import 'package:e_auction/views/config/config_prod.dart';
 import 'package:e_auction/utils/format.dart';
-import 'package:e_auction/utils/regexvalidator.dart';
-import 'package:flutter/services.dart';
 import 'package:e_auction/services/product_service.dart';
-import 'package:e_auction/views/first_page/auction_page/auction_detail_view_page.dart';
-import 'package:e_auction/views/first_page/widgets/my_auctions_widget.dart' as dialogs;
-import 'package:e_auction/views/first_page/detail_page/detail_page.dart';
+import 'package:e_auction/views/first_page/widgets/my_auctions_dialogs.dart' as dialogs;
 import 'package:e_auction/views/first_page/detail_page/detail_completed.dart';
 import 'package:e_auction/services/winner_service.dart';
+import 'package:e_auction/views/first_page/widgets/auction_image_widget.dart';
 
-// Helper method to build auction image (ใช้ cache เพื่อโหลดเร็ว)
+
+part 'my_auctions_widgets/won_card.dart';
+
+// รูปสินค้าในการ์ดประวัติ: ใช้ AuctionImageWidget ตัวเดียวกับหน้าอื่น (ไม่มีรูป = กรอบสีธีม ไม่ใช่รูป No Image ภาษาอังกฤษ)
 Widget _buildAuctionImage(String? imagePath,
     {double? width, double? height, BoxFit fit = BoxFit.cover}) {
-  Widget placeholder() => Container(
-        width: width,
-        height: height,
-        color: Colors.grey[300],
-        child: Icon(Icons.image_not_supported, color: Colors.grey[600]),
-      );
-  if (imagePath == null || imagePath.isEmpty) {
-    return placeholder();
-  }
-  if (imagePath.startsWith('http://') || imagePath.startsWith('https://')) {
-    return CachedNetworkImage(
-      imageUrl: imagePath,
-      width: width,
-      height: height,
-      fit: fit,
-      placeholder: (context, url) => placeholder(),
-      errorWidget: (context, url, error) => placeholder(),
-      fadeInDuration: const Duration(milliseconds: 200),
-    );
-  }
-  return Image.asset(
-    imagePath,
-    width: width,
-    height: height,
+  return AuctionImageWidget(
+    imagePath: imagePath,
+    width: width ?? 80,
+    height: height ?? 80,
     fit: fit,
-    errorBuilder: (context, error, stackTrace) => placeholder(),
   );
 }
 
@@ -92,7 +71,7 @@ Widget buildEmptyState(
           Container(
             padding: EdgeInsets.all(20),
             decoration: BoxDecoration(
-              color: Colors.white,
+              color: activePalette.surface,
               shape: BoxShape.circle,
               boxShadow: [
                 BoxShadow(
@@ -102,7 +81,7 @@ Widget buildEmptyState(
                 ),
               ],
             ),
-            child: Icon(icon, size: 48, color: Colors.grey[400]),
+            child: Icon(icon, size: 48, color: activePalette.faint),
           ),
           SizedBox(height: 24),
           Text(
@@ -110,7 +89,7 @@ Widget buildEmptyState(
             style: TextStyle(
               fontSize: 18,
               fontWeight: FontWeight.w600,
-              color: Colors.grey[800],
+              color: activePalette.text,
             ),
             textAlign: TextAlign.center,
           ),
@@ -119,7 +98,7 @@ Widget buildEmptyState(
             subtitle,
             style: TextStyle(
               fontSize: 14,
-              color: Colors.grey[600],
+              color: activePalette.muted,
             ),
             textAlign: TextAlign.center,
           ),
@@ -156,7 +135,7 @@ class ActiveBidCard extends StatelessWidget {
       margin: EdgeInsets.symmetric(
           horizontal: small ? 8 : 16, vertical: small ? 6 : 8),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: context.bp.surface,
         borderRadius: BorderRadius.circular(16),
         boxShadow: [
           BoxShadow(
@@ -200,7 +179,7 @@ class ActiveBidCard extends StatelessWidget {
                             style: TextStyle(
                               fontWeight: FontWeight.bold, 
                               fontSize: small ? 14 : 16,
-                              color: Colors.grey[800],
+                              color: context.bp.text,
                             ),
                           ),
                         ),
@@ -241,28 +220,33 @@ class ActiveBidCard extends StatelessWidget {
                       SizedBox(height: 4),
                       Text(
                         'ราคาต่อชิ้น: ${Format.formatCurrency(auction['currentPrice'])}',
-                        style: TextStyle(fontSize: small ? 12 : 14, color: Colors.grey[600]),
+                        style: TextStyle(fontSize: small ? 12 : 14, color: context.bp.muted),
                       ),
                       SizedBox(height: 4),
                       Text(
                         'ยอดรวม: ${Format.formatCurrency((auction['quantity_requested'] ?? 0) * (auction['currentPrice'] ?? 0))}',
-                        style: TextStyle(fontSize: small ? 12 : 14, fontWeight: FontWeight.w600, color: Colors.grey[800]),
+                        style: TextStyle(fontSize: small ? 12 : 14, fontWeight: FontWeight.w600, color: context.bp.text),
                       ),
                     ] else ...[
                       // สำหรับ auction ปกติ
                       Text(
-                        'การประมูลของฉัน: ${Format.formatCurrency(auction['myBid'])}',
-                        style: TextStyle(fontSize: small ? 12 : 14, color: Colors.grey[600]),
+                        'ราคาที่ฉันเสนอ: ${Format.formatCurrency(auction['myBid'])}',
+                        style: TextStyle(fontSize: small ? 12 : 14, color: context.bp.muted),
                       ),
                       SizedBox(height: 4),
                       Text(
                         'ราคาปัจจุบัน: ${Format.formatCurrency(auction['currentPrice'])}',
-                        style: TextStyle(fontSize: small ? 12 : 14, color: Colors.grey[600]),
+                        style: TextStyle(fontSize: small ? 12 : 14, color: context.bp.muted),
                       ),
                       SizedBox(height: 4),
                       Text(
-                        '${auction['timeRemaining']} • อันดับที่ ${auction['myBidRank']}',
-                        style: TextStyle(fontSize: small ? 12 : 14, color: Colors.grey[600]),
+                        // ยังไม่รู้อันดับ ไม่แสดง "อันดับที่ -"
+                        [
+                          '${auction['timeRemaining'] ?? ''}'.trim(),
+                          if (!{'', '-', 'null', '0'}.contains('${auction['myBidRank'] ?? ''}'.trim()))
+                            'อันดับที่ ${auction['myBidRank']}',
+                        ].where((v) => v.isNotEmpty).join(' • '),
+                        style: TextStyle(fontSize: small ? 12 : 14, color: context.bp.muted),
                       ),
                     ],
                   ],
@@ -272,14 +256,15 @@ class ActiveBidCard extends StatelessWidget {
               // สถานะ
               Container(
                 padding: EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                // ป้ายสถานะ: พื้นอ่อน ตัวอักษรสีสถานะ อ่านได้ทุกธีม
                 decoration: BoxDecoration(
-                  color: isAS03 ? Colors.purple : getStatusColor(auction['status'] ?? 'unknown'),
+                  color: (isAS03 ? context.bp.primary : getStatusColor(auction['status'] ?? 'unknown')).withOpacity(0.14),
                   borderRadius: BorderRadius.circular(16),
                 ),
                 child: Text(
                   isAS03 ? 'จองแล้ว' : getStatusText(auction['status'] ?? 'unknown'),
                   style: TextStyle(
-                    color: Colors.white,
+                    color: isAS03 ? context.bp.primary : getStatusColor(auction['status'] ?? 'unknown'),
                     fontSize: small ? 10 : 12,
                     fontWeight: FontWeight.bold,
                   ),
@@ -294,377 +279,6 @@ class ActiveBidCard extends StatelessWidget {
 }
 
 // Won Auction Card Widget
-Widget buildWonAuctionCard(
-  BuildContext context,
-  Map<String, dynamic> auction,
-  Future<bool> Function() hasWinnerInfo,
-  Future<void> Function(Map<String, dynamic>) loadProfileAndShowDialog,
-) {
-  return InkWell(
-    borderRadius: BorderRadius.circular(16),
-    onTap: () async {
-      final productService = ProductService(baseUrl: Config.apiUrlAuction);
-      final quotationId =
-          auction['quotation_more_information_id'] ?? auction['id'];
-
-      // ดึงข้อมูลจาก getAllQuotations() เหมือนหน้า home
-      final allQuotations = await productService.getAllQuotations();
-
-      // หา quotation ที่ตรงกับ ID
-      final matchingQuotation = allQuotations?.firstWhere(
-        (q) =>
-            q['quotation_more_information_id']?.toString() ==
-            quotationId.toString(),
-        orElse: () => <String, dynamic>{},
-      );
-
-      Map<String, dynamic> formattedAuctionData;
-      if (matchingQuotation != null && matchingQuotation.isNotEmpty) {
-        formattedAuctionData = productService.convertToAppFormat(matchingQuotation);
-      } else {
-        formattedAuctionData = Map<String, dynamic>.from(auction);
-      }
-
-      // ดึงข้อมูลผู้ชนะจาก SharedPreferences (ข้อมูลที่ผู้ใช้กรอกในฟอร์ม)
-      try {
-        final prefs = await SharedPreferences.getInstance();
-        final firstname = prefs.getString('winner_firstname') ?? '';
-        final lastname = prefs.getString('winner_lastname') ?? '';
-        final phone = prefs.getString('winner_phone') ?? '';
-        
-        if (firstname.isNotEmpty || lastname.isNotEmpty) {
-          final fullName = '${firstname} ${lastname}'.trim();
-          // Map winner data to the keys that detail_completed.dart expects
-          formattedAuctionData['winner_firstname'] = firstname;
-          formattedAuctionData['winner_lastname'] = lastname;
-          formattedAuctionData['winner'] = fullName;
-          formattedAuctionData['winnerName'] = fullName;
-          formattedAuctionData['winner_name'] = fullName;
-          formattedAuctionData['winner_phone'] = phone;
-          formattedAuctionData['winnerPhone'] = phone;
-        } else {
-          // Fallback: ดึงข้อมูลผู้ชนะจาก WinnerService ถ้าไม่มีข้อมูลใน SharedPreferences
-          final winnerData = await WinnerService.getWinnerByAuctionId(quotationId.toString());
-          if (winnerData != null && winnerData['data'] != null) {
-            final winner = winnerData['data'];
-            formattedAuctionData['winner_firstname'] = winner['winner_firstname'];
-            formattedAuctionData['winner_lastname'] = winner['winner_lastname'];
-            formattedAuctionData['winner'] = '${winner['winner_firstname'] ?? ''} ${winner['winner_lastname'] ?? ''}'.trim();
-            formattedAuctionData['winnerName'] = '${winner['winner_firstname'] ?? ''} ${winner['winner_lastname'] ?? ''}'.trim();
-            formattedAuctionData['winner_name'] = '${winner['winner_firstname'] ?? ''} ${winner['winner_lastname'] ?? ''}'.trim();
-            formattedAuctionData['winner_phone'] = winner['winner_phone'];
-            formattedAuctionData['winnerPhone'] = winner['winner_phone'];
-          }
-        }
-      } catch (e) {
-        // ไม่ต้อง throw error ให้ user เห็น
-        print('Error fetching winner data: $e');
-      }
-
-      Navigator.push(
-        context,
-        MaterialPageRoute(
-          builder: (context) => DetailCompleted(auctionData: formattedAuctionData),
-        ),
-      );
-    },
-    child: Container(
-      margin: EdgeInsets.only(bottom: 10),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.05),
-            blurRadius: 10,
-            offset: Offset(0, 2),
-          ),
-        ],
-      ),
-      child: Padding(
-        padding: EdgeInsets.all(10),
-        child: Row(
-          children: [
-            // Image
-            ClipRRect(
-              borderRadius: BorderRadius.circular(12),
-              child: FutureBuilder<String>(
-                future: getAuctionImageWithFallback(auction),
-                builder: (context, snapshot) {
-                  final imageUrl = snapshot.data ?? 'assets/images/noimage.jpg';
-                  return _buildAuctionImage(imageUrl, width: 60, height: 60);
-                },
-              ),
-            ),
-            SizedBox(width: 12),
-            // Content
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    auction['title'],
-                    style: TextStyle(
-                      fontWeight: FontWeight.w600,
-                      fontSize: 16,
-                      color: Colors.black,
-                    ),
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  Row(
-                    children: [
-                      Icon(Icons.emoji_events,
-                          size: 14, color: Colors.green[600]),
-                      SizedBox(width: 4),
-                      Text(
-                        'ชนะการประมูล',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: Colors.green[600],
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ],
-                  ),
-                  Text(
-                    'ราคาสุดท้าย: ${Format.formatCurrency(auction['finalPrice'])}',
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
-                      color: Colors.black,
-                    ),
-                  ),
-                  SizedBox(height: 4),
-                  Text(
-                    '${auction['completedDate']} • ${auction['sellerName']}',
-                    style: TextStyle(fontSize: 12, color: Colors.grey[600]),
-                  ),
-                  SizedBox(height: 8),
-                  if (auction['paymentStatus'] == 'pending')
-                    FutureBuilder<bool>(
-                      future: _isAppleTestAccount(),
-                      builder: (context, snapshot) {
-                        if (snapshot.connectionState ==
-                            ConnectionState.waiting) {
-                          return Container(
-                            height: 32,
-                            child: Center(
-                              child: SizedBox(
-                                width: 16,
-                                height: 16,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                  valueColor: AlwaysStoppedAnimation<Color>(
-                                      Colors.grey[400]!),
-                                ),
-                              ),
-                            ),
-                          );
-                        }
-                        final isAppleTest = snapshot.data ?? false;
-
-                        // ไม่แสดงปุ่มกรอกข้อมูลสำหรับ Apple test account
-                        if (isAppleTest) {
-                          return Container(
-                            padding: EdgeInsets.symmetric(
-                                horizontal: 12, vertical: 6),
-                            decoration: BoxDecoration(
-                              color: Colors.grey[100],
-                              borderRadius: BorderRadius.circular(8),
-                              border: Border.all(color: Colors.grey[300]!),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(Icons.info,
-                                    size: 16, color: Colors.grey[600]),
-                                SizedBox(width: 4),
-                                Text(
-                                  'บัญชีทดสอบ',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    color: Colors.grey[600],
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          );
-                        }
-
-                        return FutureBuilder<bool>(
-                          future: hasWinnerInfo(),
-                          builder: (context, snapshot) {
-                            if (snapshot.connectionState ==
-                                ConnectionState.waiting) {
-                              return Container(
-                                height: 32,
-                                child: Center(
-                                  child: SizedBox(
-                                    width: 16,
-                                    height: 16,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                      valueColor: AlwaysStoppedAnimation<Color>(
-                                          Colors.grey[400]!),
-                                    ),
-                                  ),
-                                ),
-                              );
-                            }
-                            final hasCompleteInfo = snapshot.data ?? false;
-                            if (hasCompleteInfo) {
-                              return Row(
-                                children: [
-                                  Expanded(
-                                    child: Container(
-                                      decoration: BoxDecoration(
-                                        color: Colors.grey[300],
-                                        borderRadius: BorderRadius.circular(8),
-                                        boxShadow: [
-                                          BoxShadow(
-                                            color:
-                                                Colors.black.withOpacity(0.08),
-                                            blurRadius: 8,
-                                            offset: Offset(0, 2),
-                                          ),
-                                        ],
-                                      ),
-                                      child: Material(
-                                        color: Colors.transparent,
-                                        child: InkWell(
-                                          borderRadius:
-                                              BorderRadius.circular(8),
-                                          onTap: () async {
-                                            if (await validateWinnerInfo(
-                                                context)) {
-                                              dialogs.AuctionDialogs.showPaymentDialog(
-                                                  context, auction);
-                                            }
-                                          },
-                                          child: Padding(
-                                            padding: EdgeInsets.symmetric(
-                                                vertical: 4, horizontal: 0),
-                                            child: Row(
-                                              mainAxisAlignment:
-                                                  MainAxisAlignment.center,
-                                              children: [
-                                                Icon(Icons.credit_card,
-                                                    color: Colors.black,
-                                                    size: 16),
-                                                SizedBox(width: 2),
-                                                Text(
-                                                  'ติดต่อชำระเงิน',
-                                                  style: TextStyle(
-                                                    color: Colors.black,
-                                                    fontSize: 16,
-                                                  ),
-                                                ),
-                                              ],
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                  SizedBox(width: 8),
-                                  TextButton.icon(
-                                    onPressed: () async {
-                                      await loadProfileAndShowDialog(auction);
-                                    },
-                                    icon: Icon(Icons.edit,
-                                        size: 16, color: Colors.grey[600]),
-                                    label: Text('แก้ไขข้อมูลผู้ชนะ',
-                                        style: TextStyle(
-                                            color: Colors.grey[600],
-                                            fontWeight: FontWeight.w600)),
-                                    style: TextButton.styleFrom(
-                                      foregroundColor: Colors.grey[600],
-                                      padding: EdgeInsets.symmetric(
-                                          horizontal: 12, vertical: 8),
-                                    ),
-                                  ),
-                                ],
-                              );
-                            } else {
-                              return ElevatedButton.icon(
-                                onPressed: () async {
-                                  await loadProfileAndShowDialog(auction);
-                                },
-                                icon: Icon(Icons.edit,
-                                    size: 16, color: Colors.black),
-                                label: Text('กรอกข้อมูลผู้ชนะ',
-                                    style: TextStyle(color: Colors.black)),
-                                style: ElevatedButton.styleFrom(
-                                  backgroundColor: Colors.white,
-                                  foregroundColor: Colors.black,
-                                  padding: EdgeInsets.symmetric(
-                                      horizontal: 16, vertical: 12),
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(8),
-                                  ),
-                                  elevation: 4,
-                                  shadowColor: Colors.black.withOpacity(0.3),
-                                ),
-                              );
-                            }
-                          },
-                        );
-                      },
-                    ),
-                  if (auction['paymentStatus'] == 'paid')
-                    Container(
-                      padding:
-                          EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                      decoration: BoxDecoration(
-                        color: Colors.green[100],
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: Colors.green[300]!),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.check_circle,
-                              size: 16, color: Colors.green[600]),
-                          SizedBox(width: 4),
-                          Text(
-                            'ชำระเงินแล้ว',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: Colors.green[600],
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                ],
-              ),
-            ),
-            // Status
-            Container(
-              padding: EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-              decoration: BoxDecoration(
-                color: Colors.green,
-                borderRadius: BorderRadius.circular(20),
-              ),
-              child: Text(
-                'ชนะ',
-                style: TextStyle(
-                  color: Colors.white,
-                  fontSize: 10,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    ),
-  );
-}
-
 Future<bool> _isAppleTestAccount() async {
   final prefs = await SharedPreferences.getInstance();
   final userId = prefs.getString('id') ?? '';
@@ -690,6 +304,7 @@ Future<bool> validateWinnerInfo(BuildContext context) async {
       provinceId.isEmpty ||
       districtId.isEmpty ||
       subDistrictId.isEmpty) {
+    if (!context.mounted) return false;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text('กรุณากรอกข้อมูลผู้ชนะให้ครบถ้วน'),
@@ -703,10 +318,10 @@ Future<bool> validateWinnerInfo(BuildContext context) async {
   final village = prefs.getString('winner_village') ?? '';
   final road = prefs.getString('winner_road') ?? '';
   final postalCode = prefs.getString('winner_postal_code') ?? '';
-  final country = prefs.getString('winner_country') ?? '';
   
   // แสดงคำแนะนำถ้าข้อมูลที่อยู่ใหม่ไม่ครบ
   if (village.isEmpty || road.isEmpty || postalCode.isEmpty) {
+    if (!context.mounted) return true;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text('แนะนำให้กรอกข้อมูลที่อยู่เพิ่มเติมเพื่อความสมบูรณ์'),
@@ -717,4 +332,4 @@ Future<bool> validateWinnerInfo(BuildContext context) async {
   }
   
   return true;
-} 
+}

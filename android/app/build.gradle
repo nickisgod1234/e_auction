@@ -4,6 +4,7 @@ plugins {
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id "dev.flutter.flutter-gradle-plugin"
     id "com.google.gms.google-services"
+    id "com.google.firebase.crashlytics"
 }
 def localProperties = new Properties()
 def localPropertiesFile = rootProject.file('local.properties')
@@ -53,6 +54,10 @@ android {
         versionCode = flutterVersionCode.toInteger()
         versionName = flutterVersionName
         multiDexEnabled true
+
+        // patrol: ตัวรัน test บนเครื่อง (tool/flow_test.sh)
+        // ไม่ใช้ test orchestrator เพราะรุ่น 1.5.1 ล่มบน Android 16 · ล้างข้อมูลแอปด้วย pm clear ในสคริปต์แทน
+        testInstrumentationRunner "pl.leancode.patrol.PatrolJUnitRunner"
     }
 
         signingConfigs {
@@ -73,6 +78,9 @@ android {
             shrinkResources false
         }
     }
+
+    // ชนิด build ของ test บนเครื่อง (patrol) ค่าเดิมคือ debug · วัดความลื่น (L3) ตั้ง BIDDEE_TEST_BUILD_TYPE=profile
+    testBuildType = System.getenv("BIDDEE_TEST_BUILD_TYPE") ?: "debug"
 
     packagingOptions {
         jniLibs {

@@ -1,4 +1,5 @@
 import 'package:e_auction/models/service_job.dart';
+import 'package:e_auction/theme/bid_palette.dart';
 import 'package:e_auction/models/technician_profile.dart';
 import 'package:e_auction/services/service_job_store.dart';
 import 'package:e_auction/theme/app_theme.dart';
@@ -113,9 +114,9 @@ class _ServiceJobsTabState extends State<ServiceJobsTab> {
         const Text('ประกาศของฉัน', style: TextStyle(fontWeight: FontWeight.w600)),
         const SizedBox(height: 8),
         if (mineJobs.isEmpty)
-          const Text(
+          Text(
             'ยังไม่มีประกาศ',
-            style: TextStyle(color: Color(0xFF8A8A8A)),
+            style: TextStyle(color: context.bp.muted),
           ),
         for (final job in mineJobs) _card(job),
         const SizedBox(height: 16),
@@ -125,14 +126,14 @@ class _ServiceJobsTabState extends State<ServiceJobsTab> {
         ),
         const SizedBox(height: 8),
         if (widget.mine == null || widget.mine!.status != 1)
-          const Text(
+          Text(
             'ช่างที่ผ่านการตรวจแล้วจะเห็นงานที่ตรงทักษะที่นี่',
-            style: TextStyle(color: Color(0xFF8A8A8A)),
+            style: TextStyle(color: context.bp.muted),
           )
         else if (openJobs.isEmpty)
-          const Text(
+          Text(
             'ยังไม่มีงานที่ตรงทักษะ',
-            style: TextStyle(color: Color(0xFF8A8A8A)),
+            style: TextStyle(color: context.bp.muted),
           ),
         for (final job in openJobs) _card(job),
       ],
@@ -144,7 +145,7 @@ class _ServiceJobsTabState extends State<ServiceJobsTab> {
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: Material(
-        color: Colors.white,
+        color: context.bp.surface,
         borderRadius: BorderRadius.circular(8),
         child: ListTile(
           title: Text(job.title),

@@ -1,215 +1,23 @@
 import 'package:flutter/material.dart';
+import 'package:e_auction/theme/bid_palette.dart';
+import 'package:e_auction/core/app_error.dart';
+import 'package:e_auction/core/cm_api.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:e_auction/services/approval_chat_notifier.dart';
 import 'package:e_auction/services/product_approval_service.dart';
 import 'package:e_auction/services/seller_phone_resolver.dart';
 import 'package:e_auction/views/first_page/admin_dashboard/product_detail_modal.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:e_auction/views/first_page/widgets/image_cache_size.dart';
+
+part 'product_approval/image_gallery_dialog.dart';
+part 'product_approval/approval_flow.dart';
 
 class ProductApprovalPage extends StatefulWidget {
   const ProductApprovalPage({super.key});
 
   @override
   State<ProductApprovalPage> createState() => _ProductApprovalPageState();
-}
-
-
-// Separate StatefulWidget for Image Gallery Dialog to avoid freeze issues
-class _ImageGalleryDialog extends StatefulWidget {
-  final List<String> imageUrls;
-  final int initialIndex;
-
-  const _ImageGalleryDialog({
-    required this.imageUrls,
-    required this.initialIndex,
-  });
-
-  @override
-  State<_ImageGalleryDialog> createState() => _ImageGalleryDialogState();
-}
-
-class _ImageGalleryDialogState extends State<_ImageGalleryDialog> {
-  late PageController _pageController;
-  int _selectedIndex = 0;
-
-  @override
-  void initState() {
-    super.initState();
-    _selectedIndex = widget.initialIndex;
-    _pageController = PageController(initialPage: widget.initialIndex);
-  }
-
-  @override
-  void dispose() {
-    _pageController.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Dialog(
-      backgroundColor: Colors.black,
-      child: Stack(
-        children: [
-          // รูปภาพขนาดใหญ่
-          PageView.builder(
-            controller: _pageController,
-            itemCount: widget.imageUrls.length,
-            onPageChanged: (index) {
-              setState(() {
-                _selectedIndex = index;
-              });
-            },
-            itemBuilder: (context, index) {
-              return InteractiveViewer(
-                minScale: 0.5,
-                maxScale: 3.0,
-                child: Center(
-                  child: CachedNetworkImage(
-                    imageUrl: widget.imageUrls[index],
-                    fit: BoxFit.contain,
-                    placeholder: (context, url) => Container(
-                      width: 300,
-                      height: 300,
-                      color: Colors.grey[800],
-                      child: Center(
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            CircularProgressIndicator(color: Colors.grey[400]),
-                            SizedBox(height: 16),
-                            Text('กำลังโหลดรูปภาพ...', style: TextStyle(color: Colors.white, fontSize: 16)),
-                          ],
-                        ),
-                      ),
-                    ),
-                    errorWidget: (context, url, error) => Container(
-                      width: 300,
-                      height: 300,
-                      color: Colors.grey[800],
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(Icons.image_not_supported, color: Colors.grey[400], size: 64),
-                          SizedBox(height: 16),
-                          Text('ไม่สามารถโหลดรูปภาพได้', style: TextStyle(color: Colors.grey[400], fontSize: 16)),
-                        ],
-                      ),
-                    ),
-                    fadeInDuration: const Duration(milliseconds: 200),
-                  ),
-                ),
-              );
-            },
-          ),
-          // ปุ่มปิด
-          Positioned(
-            top: 16,
-            right: 16,
-            child: Container(
-              decoration: BoxDecoration(
-                color: Colors.black54,
-                shape: BoxShape.circle,
-              ),
-              child: IconButton(
-                onPressed: () => Navigator.pop(context),
-                icon: Icon(
-                  Icons.close,
-                  color: Colors.white,
-                  size: 28,
-                ),
-              ),
-            ),
-          ),
-          // Thumbnail Gallery (ถ้ามีหลายรูป)
-          if (widget.imageUrls.length > 1)
-            Positioned(
-              bottom: 20,
-              left: 0,
-              right: 0,
-              child: Container(
-                padding: EdgeInsets.symmetric(vertical: 8, horizontal: 16),
-                height: 80,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    // Dot indicators
-                    Container(
-                      padding: EdgeInsets.only(bottom: 8),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: List.generate(
-                          widget.imageUrls.length,
-                          (index) => Container(
-                            margin: EdgeInsets.symmetric(horizontal: 4),
-                            width: 8,
-                            height: 8,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: _selectedIndex == index
-                                  ? Colors.white
-                                  : Colors.white.withOpacity(0.4),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                    // Thumbnail Gallery
-                    Expanded(
-                      child: ListView.builder(
-                        scrollDirection: Axis.horizontal,
-                        itemCount: widget.imageUrls.length,
-                        itemBuilder: (context, index) {
-                          return GestureDetector(
-                            onTap: () {
-                              _pageController.animateToPage(
-                                index,
-                                duration: Duration(milliseconds: 300),
-                                curve: Curves.easeInOut,
-                              );
-                            },
-                            child: Container(
-                              margin: EdgeInsets.only(right: 8),
-                              width: 60,
-                              height: 60,
-                              decoration: BoxDecoration(
-                                borderRadius: BorderRadius.circular(8),
-                                border: Border.all(
-                                  color: _selectedIndex == index
-                                      ? Colors.orange
-                                      : Colors.white.withOpacity(0.3),
-                                  width: _selectedIndex == index ? 3 : 1,
-                                ),
-                              ),
-                              child: ClipRRect(
-                                borderRadius: BorderRadius.circular(8),
-                                child: CachedNetworkImage(
-                                  imageUrl: widget.imageUrls[index],
-                                  fit: BoxFit.cover,
-                                  placeholder: (context, url) => Container(
-                                    color: Colors.grey[800],
-                                    child: Icon(Icons.image_not_supported, color: Colors.grey[400], size: 20),
-                                  ),
-                                  errorWidget: (context, url, error) => Container(
-                                    color: Colors.grey[800],
-                                    child: Icon(Icons.image_not_supported, color: Colors.grey[400], size: 20),
-                                  ),
-                                  fadeInDuration: const Duration(milliseconds: 200),
-                                ),
-                              ),
-                            ),
-                          );
-                        },
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
 }
 
 class _ProductApprovalPageState extends State<ProductApprovalPage> {
@@ -260,6 +68,7 @@ class _ProductApprovalPageState extends State<ProductApprovalPage> {
         type: _selectedType.isEmpty ? null : _selectedType,
         date: _selectedDate,
       );
+      if (!mounted) return;
       
       if (response.status == 'success') {
         setState(() {
@@ -270,9 +79,10 @@ class _ProductApprovalPageState extends State<ProductApprovalPage> {
         _showErrorSnackBar(response.message);
       }
     } catch (e) {
-      _showErrorSnackBar('เกิดข้อผิดพลาดในการโหลดข้อมูล: $e');
+      if (!mounted) return;
+      _showErrorSnackBar('เกิดข้อผิดพลาดในการโหลดข้อมูล: ${AppError.from(e).message}');
     } finally {
-      setState(() => _isLoading = false);
+      if (mounted) setState(() => _isLoading = false);
     }
   }
 
@@ -286,475 +96,10 @@ class _ProductApprovalPageState extends State<ProductApprovalPage> {
     });
   }
 
-  Future<void> _approveProduct(
-    ProductQuotation product,
-    String status, {
-    bool sendToErp = false,
-    Map<String, dynamic>? erpItemPayload,
-    String? comment,
-  }) async {
-    try {
-      final trimmedComment = comment?.trim() ?? '';
-      final response = await _productApprovalService.approveProduct(
-        quotationId: product.quotationId,
-        status: status,
-        comment: trimmedComment.isNotEmpty
-            ? trimmedComment
-            : (status == 'approved' ? 'อนุมัติโดย admin' : 'ปฏิเสธโดย admin'),
-      );
-
-      if (response.status == 'success') {
-        final baseMessage =
-            status == 'approved' ? 'อนุมัติสินค้าสำเร็จ' : 'ปฏิเสธสินค้าสำเร็จ';
-
-        // แจ้งผลเข้าแชทของผู้ลงสินค้า ถ้าล้มเหลวก็ไม่ย้อนผลการอนุมัติ
-        final chatResult = await _approvalChatNotifier.notifyOwner(
-          product: product,
-          status: status,
-          adminUserId: _adminUserId,
-          comment: trimmedComment.isEmpty ? null : trimmedComment,
-        );
-
-        if (status == 'approved' && sendToErp && erpItemPayload != null) {
-          final erpResult = await _productApprovalService.submitItemsToErp(
-            items: [erpItemPayload],
-          );
-          if (erpResult.success) {
-            _showErpResultDialog(
-              erpItemPayload,
-              chatResult.success
-                  ? '${erpResult.message}\n\nแจ้งผู้ลงสินค้าทางแชทแล้ว'
-                  : '${erpResult.message}\n\nแจ้งทางแชทไม่สำเร็จ: ${chatResult.message}',
-              title: 'อนุมัติสินค้าและส่งเข้า ERP สำเร็จ',
-            );
-          } else {
-            _showErrorSnackBar(
-              'อนุมัติสินค้าแล้ว แต่ส่งเข้า ERP ไม่สำเร็จ: ${erpResult.message}',
-            );
-          }
-        } else if (chatResult.success) {
-          _showSuccessSnackBar('$baseMessage และแจ้งผู้ลงสินค้าทางแชทแล้ว');
-        } else {
-          _showErrorSnackBar(
-            '$baseMessage แต่แจ้งทางแชทไม่สำเร็จ: ${chatResult.message}',
-          );
-        }
-        _loadProducts();
-      } else {
-        _showErrorSnackBar(response.message);
-      }
-    } catch (e) {
-      _showErrorSnackBar('เกิดข้อผิดพลาดในการอนุมัติ: $e');
-    }
-  }
-
-  Future<void> _submitToErpOnly(Map<String, dynamic> erpItemPayload) async {
-    try {
-      final result = await _productApprovalService.submitItemsToErp(
-        items: [erpItemPayload],
-      );
-      if (result.success) {
-        _showErpResultDialog(
-          erpItemPayload,
-          result.message,
-          title: 'ส่งเข้า ERP สำเร็จ',
-        );
-      } else {
-        _showErrorSnackBar('ส่งเข้า ERP ไม่สำเร็จ: ${result.message}');
-      }
-    } catch (e) {
-      _showErrorSnackBar('เกิดข้อผิดพลาดในการส่งเข้า ERP: $e');
-    }
-  }
-
-  void _showErpResultDialog(
-    Map<String, dynamic> erpItemPayload,
-    String message, {
-    required String title,
-  }) {
-    if (!mounted) return;
-
-    Widget detailRow(String label, String value) {
-      return Padding(
-        padding: const EdgeInsets.only(bottom: 8),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            SizedBox(
-              width: 120,
-              child: Text(
-                label,
-                style: TextStyle(
-                  color: Colors.grey.shade700,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ),
-            Expanded(
-              child: Text(
-                value.isEmpty ? '-' : value,
-                style: const TextStyle(fontWeight: FontWeight.w500),
-              ),
-            ),
-          ],
-        ),
-      );
-    }
-
-    showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: Row(
-          children: [
-            Icon(Icons.check_circle, color: Colors.green.shade600),
-            const SizedBox(width: 8),
-            Expanded(child: Text(title)),
-          ],
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (message.isNotEmpty) ...[
-              Text(message),
-              const SizedBox(height: 16),
-            ],
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: Colors.grey.shade50,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: Colors.grey.shade300),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  detailRow(
-                    'material_code',
-                    erpItemPayload['material_code']?.toString() ?? '',
-                  ),
-                  detailRow(
-                    'vendor_id',
-                    erpItemPayload['vendor_id']?.toString() ?? '',
-                  ),
-                  detailRow(
-                    'vendor_sequence',
-                    erpItemPayload['vendor_sequence']?.toString() ?? '',
-                  ),
-                  detailRow(
-                    'vendor_name',
-                    erpItemPayload['vendor_name']?.toString() ?? '',
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('ปิด'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  void _showApprovalDialog(ProductQuotation product) {
-    String generateMaterialCode() {
-      const prefix = 'MAT';
-      return '$prefix-${product.quotationId.toString().padLeft(5, '0')}';
-    }
-
-    final materialCode = generateMaterialCode();
-    // ยังไม่ใช้ตอนนี้ เก็บไว้เปิดใช้รอบถัดไป
-    // final matTypeIdController = TextEditingController();
-    // final countUnitIdController = TextEditingController();
-    // final indTypeIdController = TextEditingController();
-    // final warehouseIdController = TextEditingController();
-    // final sectorTypeIdController = TextEditingController();
-    final vendorIdController = TextEditingController();
-    final vendorSequenceController = TextEditingController();
-    final vendorNameController = TextEditingController();
-    final commentController = TextEditingController();
-    // final unitPriceController = TextEditingController(
-    //   text: product.starPrice?.toString() ?? '',
-    // );
-    // final currencyCodeController = TextEditingController(text: 'THB');
-    // final qtyPerUnitController = TextEditingController(text: '1');
-    bool sendToErp = false;
-
-    Map<String, dynamic> buildErpItemPayload() {
-      // int? parseIntController(TextEditingController c) =>
-      //     int.tryParse(c.text.trim());
-      // double? parseDoubleController(TextEditingController c) =>
-      //     double.tryParse(c.text.trim());
-
-      final payload = <String, dynamic>{
-        'material_code': materialCode,
-        'material_name': product.description ?? '',
-        'vendor_id': vendorIdController.text.trim(),
-        'vendor_sequence': vendorSequenceController.text.trim(),
-        'vendor_name': vendorNameController.text.trim(),
-        'unit_price': product.starPrice,
-        'currency_code': 'THB',
-        'image_urls': product.imageUrls,
-        'material_type': 'material',
-        'created_by': _adminUserId,
-        'updated_by': _adminUserId,
-        'qty_per_unit': 1,
-        // ยังไม่ใช้ตอนนี้ เก็บไว้เปิดใช้รอบถัดไป
-        // 'mat_type_id': parseIntController(matTypeIdController),
-        // 'count_unit_id': parseIntController(countUnitIdController),
-        // 'ind_type_id': parseIntController(indTypeIdController),
-        // 'warehouse_id': parseIntController(warehouseIdController),
-        // 'sector_type_id': parseIntController(sectorTypeIdController),
-      };
-
-      payload.removeWhere((key, value) {
-        if (value == null) return true;
-        if (value is String && value.isEmpty) return true;
-        if (value is List && value.isEmpty) return true;
-        return false;
-      });
-
-      return payload;
-    }
-
-    showDialog(
-      context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setLocalState) => Dialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 420, maxHeight: 700),
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 18, 20, 16),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'อนุมัติสินค้า',
-                    style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700),
-                  ),
-                  const SizedBox(height: 14),
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: Colors.grey.shade50,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: Colors.grey.shade300),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text('ชื่อสินค้า: ${product.description ?? '-'}'),
-                        const SizedBox(height: 6),
-                        Text(
-                            'เบอร์โทร: ${SellerPhoneResolver.display(product, _resolvedPhones)}'),
-                        const SizedBox(height: 6),
-                        Text('ราคาเริ่มต้น: ${product.formattedPrice}'),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: commentController,
-                    maxLines: 2,
-                    decoration: const InputDecoration(
-                      labelText: 'ข้อความถึงผู้ลงสินค้า (ไม่บังคับ)',
-                      helperText: 'เว้นว่างไว้ระบบจะส่งข้อความแจ้งผลมาตรฐานให้',
-                      helperMaxLines: 2,
-                      border: OutlineInputBorder(),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  Container(
-                    width: double.infinity,
-                    decoration: BoxDecoration(
-                      color: Colors.blue.shade50,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: Colors.blue.shade100),
-                    ),
-                    child: SwitchListTile(
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 12),
-                      title: const Text('ส่งเข้า ERP ด้วย'),
-                      subtitle: const Text('ส่งเข้ารายการรออนุมัติใน ERP'),
-                      value: sendToErp,
-                      onChanged: (value) {
-                        setLocalState(() {
-                          sendToErp = value;
-                        });
-                      },
-                    ),
-                  ),
-                  if (sendToErp) ...[
-                    const SizedBox(height: 12),
-                    Flexible(
-                      child: SingleChildScrollView(
-                        child: Column(
-                          children: [
-                            Container(
-                              width: double.infinity,
-                              padding: const EdgeInsets.all(12),
-                              decoration: BoxDecoration(
-                                color: Colors.blue.shade50,
-                                borderRadius: BorderRadius.circular(12),
-                                border: Border.all(color: Colors.blue.shade100),
-                              ),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    'ข้อมูล Vendor',
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w600,
-                                      color: Colors.blue.shade800,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 6),
-                                  Text(
-                                    'material_code จะถูกสร้างอัตโนมัติและแสดงหลังบันทึกสำเร็จ',
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      color: Colors.grey.shade700,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            const SizedBox(height: 10),
-                            TextField(
-                              controller: vendorIdController,
-                              decoration: const InputDecoration(
-                                labelText: 'vendor_id *',
-                                border: OutlineInputBorder(),
-                              ),
-                            ),
-                            const SizedBox(height: 10),
-                            TextField(
-                              controller: vendorSequenceController,
-                              decoration: const InputDecoration(
-                                labelText: 'vendor_sequence',
-                                border: OutlineInputBorder(),
-                              ),
-                            ),
-                            const SizedBox(height: 10),
-                            TextField(
-                              controller: vendorNameController,
-                              decoration: const InputDecoration(
-                                labelText: 'vendor_name *',
-                                border: OutlineInputBorder(),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ],
-                  const SizedBox(height: 14),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: OutlinedButton(
-                          onPressed: () => Navigator.pop(context),
-                          child: const Text('ยกเลิก'),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: OutlinedButton(
-                          onPressed: () {
-                            final comment = commentController.text;
-                            Navigator.pop(context);
-                            _approveProduct(
-                              product,
-                              'rejected',
-                              comment: comment,
-                            );
-                          },
-                          style: OutlinedButton.styleFrom(foregroundColor: Colors.red),
-                          child: const Text('ปฏิเสธ'),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  SizedBox(
-                    width: double.infinity,
-                    child: ElevatedButton(
-                      onPressed: sendToErp
-                          ? () {
-                              final payload = buildErpItemPayload();
-                              if ((payload['vendor_id']?.toString().trim().isEmpty ?? true) ||
-                                  (payload['vendor_name']?.toString().trim().isEmpty ?? true)) {
-                                _showErrorSnackBar(
-                                  'กรุณากรอก vendor_id และ vendor_name',
-                                );
-                                return;
-                              }
-                              Navigator.pop(context);
-                              _submitToErpOnly(payload);
-                            }
-                          : null,
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.blue.shade600,
-                        foregroundColor: Colors.white,
-                      ),
-                      child: const Text('ส่ง ERP อย่างเดียว'),
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  SizedBox(
-                    width: double.infinity,
-                    child: ElevatedButton(
-                      onPressed: () {
-                        if (sendToErp) {
-                          final payload = buildErpItemPayload();
-                          if ((payload['vendor_id']?.toString().trim().isEmpty ?? true) ||
-                              (payload['vendor_name']?.toString().trim().isEmpty ?? true)) {
-                            _showErrorSnackBar(
-                              'กรุณากรอก vendor_id และ vendor_name',
-                            );
-                            return;
-                          }
-                        }
-                        final payload =
-                            sendToErp ? buildErpItemPayload() : null;
-                        final comment = commentController.text;
-                        Navigator.pop(context);
-                        _approveProduct(
-                          product,
-                          'approved',
-                          sendToErp: sendToErp,
-                          erpItemPayload: payload,
-                          comment: comment,
-                        );
-                      },
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.green,
-                        foregroundColor: Colors.white,
-                      ),
-                      child: const Text('อนุมัติ'),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
   void _showProductDetail(ProductQuotation product) async {
     try {
       final response = await _productApprovalService.getProductDetail(product.quotationId);
+      if (!mounted) return;
       if (response.status == 'success' && response.data.isNotEmpty) {
         showModalBottomSheet(
           context: context,
@@ -762,30 +107,37 @@ class _ProductApprovalPageState extends State<ProductApprovalPage> {
           builder: (context) => ProductDetailModal(
             product: response.data.first,
             resolvedPhone: _resolvedPhones[product.quotationId],
+            // ส่งผลจริงไปเซิร์ฟเวอร์ (ทางเดียวกับปุ่มในรายการ) แล้วโหลดรายการใหม่
+            onDecision: (status, comment) =>
+                _approveProduct(response.data.first, status, comment: comment),
           ),
         );
       } else {
         _showErrorSnackBar('ไม่สามารถโหลดรายละเอียดสินค้าได้');
       }
     } catch (e) {
-      _showErrorSnackBar('เกิดข้อผิดพลาดในการโหลดรายละเอียด: $e');
+      _showErrorSnackBar('เกิดข้อผิดพลาดในการโหลดรายละเอียด: ${AppError.from(e).message}');
     }
   }
 
   void _showSuccessSnackBar(String message) {
+    // แอดมินอาจออกจากหน้าไปแล้วระหว่างรอเซิร์ฟเวอร์
+    if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(message),
-        backgroundColor: Colors.green,
+        backgroundColor: context.bp.ok,
       ),
     );
   }
 
   void _showErrorSnackBar(String message) {
+    // แอดมินอาจออกจากหน้าไปแล้วระหว่างรอเซิร์ฟเวอร์
+    if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(message),
-        backgroundColor: Colors.red,
+        backgroundColor: context.bp.bad,
       ),
     );
   }
@@ -797,10 +149,10 @@ class _ProductApprovalPageState extends State<ProductApprovalPage> {
       return Container(
         width: double.infinity,
         height: double.infinity,
-        color: Colors.grey[200],
+        color: context.bp.surfaceAlt,
         child: Icon(
           Icons.image_not_supported,
-          color: Colors.grey[400],
+          color: context.bp.faint,
           size: 30,
         ),
       );
@@ -814,14 +166,16 @@ class _ProductApprovalPageState extends State<ProductApprovalPage> {
         fit: StackFit.expand,
         children: [
           CachedNetworkImage(
+
             imageUrl: imageUrl,
+            memCacheWidth: imageCacheWidth(),
             width: double.infinity,
             height: double.infinity,
             fit: BoxFit.cover,
             placeholder: (context, url) => Container(
               width: double.infinity,
               height: double.infinity,
-              color: Colors.grey[200],
+              color: context.bp.surfaceAlt,
               child: Center(
                 child: SizedBox(
                   width: 20,
@@ -833,8 +187,8 @@ class _ProductApprovalPageState extends State<ProductApprovalPage> {
             errorWidget: (context, url, error) => Container(
               width: double.infinity,
               height: double.infinity,
-              color: Colors.grey[200],
-              child: Icon(Icons.image_not_supported, color: Colors.grey[400], size: 30),
+              color: context.bp.surfaceAlt,
+              child: Icon(Icons.image_not_supported, color: context.bp.faint, size: 30),
             ),
             fadeInDuration: const Duration(milliseconds: 200),
           ),
@@ -845,13 +199,13 @@ class _ProductApprovalPageState extends State<ProductApprovalPage> {
               child: Container(
                 padding: EdgeInsets.symmetric(horizontal: 4, vertical: 2),
                 decoration: BoxDecoration(
-                  color: Colors.orange,
+                  color: context.bp.warn,
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child: Text(
                   '${imageUrls.length}',
                   style: TextStyle(
-                    color: Colors.white,
+                    color: context.bp.onStrong,
                     fontSize: 10,
                     fontWeight: FontWeight.bold,
                   ),
@@ -879,15 +233,14 @@ class _ProductApprovalPageState extends State<ProductApprovalPage> {
     return Scaffold(
       appBar: AppBar(
         title: Text('อนุมัติสินค้า'),
-        backgroundColor: Colors.orange,
-        foregroundColor: Colors.white,
+        backgroundColor: context.bp.warn,
       ),
       body: Column(
         children: [
           // Filters
           Container(
             padding: EdgeInsets.all(16),
-            color: Colors.grey[100],
+            color: context.bp.bg,
             child: Column(
               children: [
                 Row(
@@ -895,6 +248,8 @@ class _ProductApprovalPageState extends State<ProductApprovalPage> {
                     Expanded(
                       child: DropdownButtonFormField<String>(
                         value: _selectedStatus.isEmpty ? null : _selectedStatus,
+                        // ให้ข้อความยาวตัดเป็น … แทนล้นช่อง (จอแคบ/ตัวอักษรใหญ่)
+                        isExpanded: true,
                         decoration: InputDecoration(
                           labelText: 'สถานะ',
                           border: OutlineInputBorder(),
@@ -917,6 +272,8 @@ class _ProductApprovalPageState extends State<ProductApprovalPage> {
                     Expanded(
                       child: DropdownButtonFormField<String>(
                         value: _selectedType.isEmpty ? null : _selectedType,
+                        // ให้ข้อความยาวตัดเป็น … แทนล้นช่อง (จอแคบ/ตัวอักษรใหญ่)
+                        isExpanded: true,
                         decoration: InputDecoration(
                           labelText: 'ประเภท',
                           border: OutlineInputBorder(),
@@ -970,7 +327,7 @@ class _ProductApprovalPageState extends State<ProductApprovalPage> {
                     ElevatedButton(
                       onPressed: _loadProducts,
                       child: Text('ค้นหา'),
-                      style: ElevatedButton.styleFrom(backgroundColor: Colors.blue),
+                      style: ElevatedButton.styleFrom(backgroundColor: context.bp.primary),
                     ),
                     SizedBox(width: 8),
                     ElevatedButton(
@@ -983,7 +340,7 @@ class _ProductApprovalPageState extends State<ProductApprovalPage> {
                         _loadProducts();
                       },
                       child: Text('รีเซ็ต'),
-                      style: ElevatedButton.styleFrom(backgroundColor: Colors.grey),
+                      style: ElevatedButton.styleFrom(backgroundColor: context.bp.faint),
                     ),
                   ],
                 ),
@@ -1000,11 +357,11 @@ class _ProductApprovalPageState extends State<ProductApprovalPage> {
                         child: Column(
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
-                            Icon(Icons.inbox, size: 64, color: Colors.grey),
+                            Icon(Icons.inbox, size: 64, color: context.bp.muted),
                             SizedBox(height: 16),
                             Text(
                               'ไม่พบข้อมูล',
-                              style: TextStyle(fontSize: 18, color: Colors.grey),
+                              style: TextStyle(fontSize: 18, color: context.bp.muted),
                             ),
                           ],
                         ),
@@ -1029,7 +386,7 @@ class _ProductApprovalPageState extends State<ProductApprovalPage> {
                                         height: 60,
                                         decoration: BoxDecoration(
                                           borderRadius: BorderRadius.circular(8),
-                                          border: Border.all(color: Colors.grey[300]!),
+                                          border: Border.all(color: context.bp.line),
                                         ),
                                         child: ClipRRect(
                                           borderRadius: BorderRadius.circular(8),
@@ -1059,10 +416,10 @@ class _ProductApprovalPageState extends State<ProductApprovalPage> {
                                                   padding: EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                                                   decoration: BoxDecoration(
                                                     color: product.statusColor == 'orange' 
-                                                        ? Colors.orange[100] 
+                                                        ? context.bp.warnBg 
                                                         : product.statusColor == 'green'
-                                                            ? Colors.green[100]
-                                                            : Colors.red[100],
+                                                            ? context.bp.okBg
+                                                            : context.bp.badBg,
                                                     borderRadius: BorderRadius.circular(12),
                                                   ),
                                                   child: Text(
@@ -1070,10 +427,10 @@ class _ProductApprovalPageState extends State<ProductApprovalPage> {
                                                     style: TextStyle(
                                                       fontSize: 12,
                                                       color: product.statusColor == 'orange' 
-                                                          ? Colors.orange[800] 
+                                                          ? context.bp.warn 
                                                           : product.statusColor == 'green'
-                                                              ? Colors.green[800]
-                                                              : Colors.red[800],
+                                                              ? context.bp.ok
+                                                              : context.bp.bad,
                                                       fontWeight: FontWeight.bold,
                                                     ),
                                                   ),
@@ -1083,7 +440,7 @@ class _ProductApprovalPageState extends State<ProductApprovalPage> {
                                             SizedBox(height: 4),
                                             Row(
                                               children: [
-                                                Icon(Icons.phone, size: 14, color: Colors.grey),
+                                                Icon(Icons.phone, size: 14, color: context.bp.muted),
                                                 SizedBox(width: 4),
                                                 Expanded(
                                                   child: Text(
@@ -1097,7 +454,7 @@ class _ProductApprovalPageState extends State<ProductApprovalPage> {
                                             SizedBox(height: 2),
                                             Row(
                                               children: [
-                                                Icon(Icons.attach_money, size: 14, color: Colors.grey),
+                                                Icon(Icons.attach_money, size: 14, color: context.bp.muted),
                                                 SizedBox(width: 4),
                                                 Expanded(
                                                   child: Text(
@@ -1110,7 +467,7 @@ class _ProductApprovalPageState extends State<ProductApprovalPage> {
                                             SizedBox(height: 2),
                                             Row(
                                               children: [
-                                                Icon(Icons.access_time, size: 14, color: Colors.grey),
+                                                Icon(Icons.access_time, size: 14, color: context.bp.muted),
                                                 SizedBox(width: 4),
                                                 Expanded(
                                                   child: Text(
@@ -1145,7 +502,7 @@ class _ProductApprovalPageState extends State<ProductApprovalPage> {
                                             icon: Icon(Icons.approval, size: 16),
                                             label: Text('อนุมัติ'),
                                             style: ElevatedButton.styleFrom(
-                                              backgroundColor: Colors.orange,
+                                              backgroundColor: context.bp.warn,
                                             ),
                                           ),
                                         ),

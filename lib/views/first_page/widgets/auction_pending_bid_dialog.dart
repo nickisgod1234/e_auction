@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:e_auction/theme/bid_palette.dart';
 import 'package:e_auction/utils/format.dart';
 
 class AuctionPendingBidDialog extends StatelessWidget {
@@ -60,16 +61,16 @@ class AuctionPendingBidDialog extends StatelessWidget {
           Container(
             padding: EdgeInsets.all(16),
             decoration: BoxDecoration(
-              color: Colors.grey[50],
+              color: context.bp.bg,
               borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: Colors.grey[200] ?? Colors.grey),
+              border: Border.all(color: context.bp.line),
             ),
             child: Column(
               children: [
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text('สินค้า:', style: TextStyle(fontSize: 14, color: Colors.grey[600])),
+                    Text('สินค้า:', style: TextStyle(fontSize: 14, color: context.bp.muted)),
                     Expanded(
                       child: Text(
                         pendingBid['productTitle'] ?? 'ไม่ระบุ',
@@ -83,10 +84,10 @@ class AuctionPendingBidDialog extends StatelessWidget {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text('ราคาปัจจุบัน:', style: TextStyle(fontSize: 14, color: Colors.grey[600])),
+                    Text('ราคาปัจจุบัน:', style: TextStyle(fontSize: 14, color: context.bp.muted)),
                     Text(
                       Format.formatCurrency(pendingBid['currentPrice'] ?? 0),
-                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.grey[700]),
+                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: context.bp.muted),
                     ),
                   ],
                 ),
@@ -96,7 +97,7 @@ class AuctionPendingBidDialog extends StatelessWidget {
                   children: [
                     Text(
                       (pendingBid['isReverseAuction'] == true) ? 'ราคาที่เสนอ:' : 'ราคาที่ประมูล:', 
-                      style: TextStyle(fontSize: 14, color: Colors.grey[600])
+                      style: TextStyle(fontSize: 14, color: context.bp.muted)
                     ),
                     Text(
                       Format.formatCurrency(int.parse(pendingBid['bidAmount'])),
@@ -115,20 +116,20 @@ class AuctionPendingBidDialog extends StatelessWidget {
           Container(
             padding: EdgeInsets.all(12),
             decoration: BoxDecoration(
-              color: Colors.blue.withOpacity(0.5),
+              color: context.bp.primary.withOpacity(0.5),
               borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: Colors.blue.withOpacity(0.2)),
+              border: Border.all(color: context.bp.primary.withOpacity(0.2)),
             ),
             child: Row(
               children: [
-                Icon(Icons.info_outline, color: Colors.blue, size: 20),
+                Icon(Icons.info_outline, color: context.bp.primary, size: 20),
                 SizedBox(width: 8),
                 Expanded(
                   child: Text(
                     'กรุณาตรวจสอบราคาก่อนยืนยัน',
                     style: TextStyle(
                       fontSize: 14,
-                      color: Colors.blue[700],
+                      color: context.bp.primary,
                     ),
                   ),
                 ),
@@ -142,7 +143,7 @@ class AuctionPendingBidDialog extends StatelessWidget {
           onPressed: onCancel,
           child: Text(
             'ยกเลิก',
-            style: TextStyle(color: Colors.grey[600]),
+            style: TextStyle(color: context.bp.muted),
           ),
         ),
         ElevatedButton(

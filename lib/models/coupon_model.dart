@@ -1,3 +1,7 @@
+/// คูปองของผู้ใช้ (ช่องตาม `CouponResource` ของ cm-api · สัญญา `docs/contracts/06-coupons-chat.md`)
+///
+/// - `discount_amount` = ส่วนลดแบบบาทของแม่แบบ · `used_discount` = ส่วนลดที่ได้จริงตอนใช้
+/// - `status` จากเซิร์ฟเวอร์คิดวันหมดอายุมาให้แล้ว (active / used / expired / cancelled)
 class Coupon {
   final String id;
   final String code;
@@ -18,13 +22,19 @@ class Coupon {
   final String type; // 'bid_reward', 'promotion', 'special'
   final String? description;
 
+  /// ชื่อคูปอง (ชื่อแม่แบบที่แอดมินตั้ง)
+  final String? name;
+
+  /// ส่วนลดที่ได้จริงตอนใช้ (บาท)
+  final double? usedDiscount;
+
   Coupon({
     required this.id,
     required this.code,
-    required this.userId,
+    this.userId = '',
     this.userName,
     this.userPhone,
-    required this.quotationId,
+    this.quotationId = '',
     this.quotationTitle,
     required this.status,
     this.discountAmount,
@@ -37,7 +47,13 @@ class Coupon {
     this.usedInOrderId,
     this.type = 'bid_reward',
     this.description,
+    this.name,
+    this.usedDiscount,
   });
+
+  static double? _d(Object? v) => v == null ? null : double.tryParse(v.toString());
+
+  static DateTime? _t(Object? v) => v == null ? null : DateTime.tryParse(v.toString())?.toLocal();
 
   factory Coupon.fromJson(Map<String, dynamic> json) {
     return Coupon(
@@ -49,30 +65,18 @@ class Coupon {
       quotationId: json['quotation_id']?.toString() ?? '',
       quotationTitle: json['quotation_title']?.toString(),
       status: json['status']?.toString() ?? 'active',
-      discountAmount: json['discount_amount'] != null
-          ? double.tryParse(json['discount_amount'].toString())
-          : null,
-      discountPercent: json['discount_percent'] != null
-          ? double.tryParse(json['discount_percent'].toString())
-          : null,
-      minPurchaseAmount: json['min_purchase_amount'] != null
-          ? double.tryParse(json['min_purchase_amount'].toString())
-          : null,
-      maxDiscountAmount: json['max_discount_amount'] != null
-          ? double.tryParse(json['max_discount_amount'].toString())
-          : null,
-      createdAt: json['created_at'] != null
-          ? DateTime.parse(json['created_at'].toString())
-          : DateTime.now(),
-      usedAt: json['used_at'] != null
-          ? DateTime.parse(json['used_at'].toString())
-          : null,
-      expiresAt: json['expires_at'] != null
-          ? DateTime.parse(json['expires_at'].toString())
-          : null,
+      discountAmount: _d(json['discount_amount']),
+      discountPercent: _d(json['discount_percent']),
+      minPurchaseAmount: _d(json['min_purchase_amount']),
+      maxDiscountAmount: _d(json['max_discount_amount']),
+      createdAt: _t(json['created_at']) ?? DateTime.now(),
+      usedAt: _t(json['used_at']),
+      expiresAt: _t(json['expires_at']),
       usedInOrderId: json['used_in_order_id']?.toString(),
       type: json['type']?.toString() ?? 'bid_reward',
       description: json['description']?.toString(),
+      name: json['name']?.toString(),
+      usedDiscount: _d(json['used_discount']),
     );
   }
 
@@ -96,19 +100,38 @@ class Coupon {
       'used_in_order_id': usedInOrderId,
       'type': type,
       'description': description,
+      'name': name,
+      'used_discount': usedDiscount,
     };
   }
 
   bool get isActive => status == 'active' && !isExpired;
-  bool get isExpired => expiresAt != null && DateTime.now().isAfter(expiresAt!);
+  bool get isExpired => status == 'expired' || (status == 'active' && expiresAt != null && DateTime.now().isAfter(expiresAt!));
   bool get isUsed => status == 'used';
-  bool get canUse => isActive && !isExpired && !isUsed;
+  bool get isCancelled => status == 'cancelled';
+  bool get canUse => isActive;
+
+  /// รหัสประมูลที่ใช้คูปอง (`used_in_order_id` = `auction:<id>`) ไม่มีคืน null
+  String? get usedAuctionId {
+    final ref = usedInOrderId ?? '';
+    return ref.startsWith('auction:') ? ref.substring('auction:'.length) : null;
+  }
+
+  /// ชื่อที่แสดง: ชื่อแม่แบบ ไม่มีใช้ชื่อตามประเภท
+  String get displayName {
+    final n = name?.trim() ?? '';
+    if (n.isNotEmpty) return n;
+    return switch (type) {
+      'bid_reward' => 'คูปองรางวัลร่วมประมูล',
+      'promotion' => 'คูปองโปรโมชัน',
+      _ => 'คูปองพิเศษ',
+    };
+  }
 
   String get statusText {
-    if (isExpired) return 'หมดอายุ';
     if (isUsed) return 'ใช้แล้ว';
-    if (status == 'cancelled') return 'ยกเลิก';
+    if (isCancelled) return 'ยกเลิก';
+    if (isExpired) return 'หมดอายุ';
     return 'ใช้งานได้';
   }
 }
-

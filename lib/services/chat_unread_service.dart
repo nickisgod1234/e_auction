@@ -1,3 +1,4 @@
+import 'package:e_auction/core/cm_api.dart';
 import 'package:e_auction/services/chat_service.dart';
 import 'package:e_auction/utils/user_data_manager.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -16,6 +17,15 @@ class ChatUnreadService {
   ///
   /// ไม่โยน exception ออกไป เพราะถูกเรียกจาก UI ที่แสดง badge เท่านั้น
   static Future<int> getUnreadCount() async {
+    // ทาง cm-api: นับจากเซิร์ฟเวอร์ด้วย token
+    if (CmApi.enabled) {
+      try {
+        final data = await CmApi.call('GET', '/biddee/support/unread');
+        return data is Map ? int.tryParse('${data['unread_count'] ?? 0}') ?? 0 : 0;
+      } catch (_) {
+        return 0;
+      }
+    }
     try {
       final customerId = await UserDataManager.getCustomerID();
       if (customerId == null || customerId == _demoCustomerId) {

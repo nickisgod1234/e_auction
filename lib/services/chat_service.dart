@@ -1,5 +1,8 @@
 import 'dart:convert';
-import 'package:http/http.dart' as http;
+import 'package:e_auction/core/app_log.dart';
+import 'package:e_auction/core/api_client.dart';
+import 'package:e_auction/core/app_error.dart';
+import 'package:e_auction/core/cm_api.dart';
 import 'package:e_auction/models/chat_models.dart';
 import 'package:e_auction/views/config/config_prod.dart';
 
@@ -15,8 +18,10 @@ class ChatService {
   static Future<ChatApiResponse<Map<String, dynamic>>> createOrGetSession({
     required int customerId,
   }) async {
+    // ทาง cm-api: ห้องของฉันจาก token (ไม่ส่ง customer_id · แก้ ⚠2 อ่านแชทคนอื่นได้)
+    if (CmApi.enabled) return _cm(() => CmApi.call('POST', '/biddee/support/sessions'), _map, 'ดำเนินการสำเร็จ');
     try {
-      final response = await http.post(
+      final response = await ApiClient.instance.raw.post(
         Uri.parse('$baseUrl/sessions.php'),
         headers: _headers,
         body: jsonEncode({
@@ -54,8 +59,13 @@ class ChatService {
     required String message,
     String senderType = 'customer',
   }) async {
+    if (CmApi.enabled) {
+      // ผู้ส่งมาจาก token (ไม่ส่ง sender_id/sender_type)
+      return _cm(() => CmApi.call('POST', '/biddee/support/sessions/$sessionId/messages', body: {'message': message}),
+          _map, 'ส่งข้อความสำเร็จ');
+    }
     try {
-      final response = await http.post(
+      final response = await ApiClient.instance.raw.post(
         Uri.parse('$baseUrl/messages.php'),
         headers: _headers,
         body: jsonEncode({
@@ -96,8 +106,12 @@ class ChatService {
     required int sessionId,
     required int customerId,
   }) async {
+    if (CmApi.enabled) {
+      return _cm(() => CmApi.call('GET', '/biddee/support/sessions/$sessionId/messages?limit=50'), _messages,
+          'ดึงข้อความสำเร็จ');
+    }
     try {
-      final response = await http.get(
+      final response = await ApiClient.instance.raw.get(
         Uri.parse(
             '$baseUrl/get_messages.php?session_id=$sessionId&customer_id=$customerId'),
         headers: _headers,
@@ -137,12 +151,36 @@ class ChatService {
     }
   }
 
+  /// ทาง cm-api: เฉพาะข้อความที่ id มากกว่า [afterId] เรียงเก่า → ใหม่ (`?after_id=`) · F1 ได้ push แล้วดึงแค่ที่ใหม่
+  /// ทางเดิมไม่มี endpoint นี้ คืน success = false (ทางเดิมใช้ [checkNewMessages] ตามเดิม)
+  static Future<ChatApiResponse<List<ChatMessage>>> getMessagesAfter({
+    required int sessionId,
+    required int afterId,
+  }) async {
+    if (!CmApi.enabled) {
+      return ChatApiResponse<List<ChatMessage>>(success: false, message: 'ทางเดิมไม่รองรับ', data: const []);
+    }
+    return _cm(() => CmApi.call('GET', '/biddee/support/sessions/$sessionId/messages?after_id=$afterId&limit=100'),
+        _messages, 'ดึงข้อความใหม่สำเร็จ');
+  }
+
+  /// id ข้อความล่าสุดในรายการ (ใช้เป็น after_id) · ไม่มีข้อความ = 0
+  static int lastMessageId(List<ChatMessage> messages) =>
+      messages.fold<int>(0, (last, m) => m.id > last ? m.id : last);
+
   // ตรวจสอบข้อความใหม่
   static Future<ChatApiResponse<List<ChatMessage>>> checkNewMessages({
     required int sessionId,
     required int customerId,
     String? since, // เพิ่ม parameter since
   }) async {
+    if (CmApi.enabled) {
+      final after = DateTime.tryParse(since ?? '');
+      return _cm(() => CmApi.call('GET', '/biddee/support/sessions/$sessionId/messages?limit=50'), (data) {
+        final all = _messages(data);
+        return after == null ? all : all.where((m) => m.createdAt.isAfter(after)).toList();
+      }, 'ตรวจข้อความใหม่สำเร็จ');
+    }
     try {
       // สร้าง URL พร้อม parameters
       String url =
@@ -151,7 +189,7 @@ class ChatService {
         url += '&since=$since';
       }
 
-      final response = await http.get(
+      final response = await ApiClient.instance.raw.get(
         Uri.parse(url),
         headers: _headers,
       );
@@ -197,8 +235,11 @@ class ChatService {
     required String recipientType, // 'customer' หรือ 'admin'
     required int recipientId,
   }) async {
+    if (CmApi.enabled) {
+      return _cm(() => CmApi.call('POST', '/biddee/support/sessions/$sessionId/read'), _map, 'อ่านแล้ว');
+    }
     try {
-      final response = await http.put(
+      final response = await ApiClient.instance.raw.put(
         Uri.parse('$baseUrl/mark_read.php?session_id=$sessionId'),
         headers: _headers,
         body: jsonEncode({
@@ -207,12 +248,10 @@ class ChatService {
         }),
       );
 
-      print(
-          'ChatService.markMessagesAsRead URL: $baseUrl/mark_read.php?session_id=$sessionId');
-      print(
-          'ChatService.markMessagesAsRead Body: recipient_type=$recipientType, recipient_id=$recipientId');
-      print('ChatService.markMessagesAsRead Response: ${response.statusCode}');
-      print('ChatService.markMessagesAsRead Body: ${response.body}');
+      AppLog.d('ChatService.markMessagesAsRead URL: $baseUrl/mark_read.php?session_id=$sessionId');
+      AppLog.d('ChatService.markMessagesAsRead Body: recipient_type=$recipientType, recipient_id=$recipientId');
+      AppLog.d('ChatService.markMessagesAsRead Response: ${response.statusCode}');
+      AppLog.d('ChatService.markMessagesAsRead Body: ${response.body}');
 
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body);
@@ -244,8 +283,10 @@ class ChatService {
     required String senderType, // 'customer' หรือ 'admin'
     required bool isTyping, // true = กำลังพิมพ์, false = หยุดพิมพ์
   }) async {
+    // cm-api ตัดสถานะกำลังพิมพ์ออก (ลดการยิงถี่)
+    if (CmApi.enabled) return ChatApiResponse(success: true, message: 'ไม่ใช้แล้ว', data: const {});
     try {
-      final response = await http.post(
+      final response = await ApiClient.instance.raw.post(
         Uri.parse('$baseUrl/typing_indicator.php'),
         headers: _headers,
         body: jsonEncode({
@@ -285,8 +326,12 @@ class ChatService {
     int page = 1,
     int limit = 20,
   }) async {
+    // ทาง cm-api: ต้องเป็นแอดมินจาก token
+    if (CmApi.enabled) {
+      return _cm(() => CmApi.call('GET', '/biddee/admin/support/sessions?status=waiting&page=$page'), _list, 'สำเร็จ');
+    }
     try {
-      final response = await http.get(
+      final response = await ApiClient.instance.raw.get(
         Uri.parse('$baseUrl/pending_sessions.php?page=$page&limit=$limit'),
         headers: _headers,
       );
@@ -329,8 +374,11 @@ class ChatService {
     int page = 1,
     int limit = 20,
   }) async {
+    if (CmApi.enabled) {
+      return _cm(() => CmApi.call('GET', '/biddee/admin/support/sessions?status=$status&page=$page'), _list, 'สำเร็จ');
+    }
     try {
-      final response = await http.get(
+      final response = await ApiClient.instance.raw.get(
         Uri.parse(
             '$baseUrl/all_sessions.php?status=$status&page=$page&limit=$limit'),
         headers: _headers,
@@ -375,8 +423,12 @@ class ChatService {
     int page = 1,
     int limit = 20,
   }) async {
+    if (CmApi.enabled) {
+      return _cm(() => CmApi.call('GET', '/biddee/admin/support/sessions?status=$status&mine=1&page=$page'), _list,
+          'สำเร็จ');
+    }
     try {
-      final response = await http.get(
+      final response = await ApiClient.instance.raw.get(
         Uri.parse(
             '$baseUrl/my_sessions.php?admin_id=$adminId&status=$status&page=$page&limit=$limit'),
         headers: _headers,
@@ -431,8 +483,11 @@ class ChatService {
     required int sessionId,
     required int adminId,
   }) async {
+    if (CmApi.enabled) {
+      return _cm(() => CmApi.call('POST', '/biddee/admin/support/sessions/$sessionId/assign'), _map, 'รับเรื่องแล้ว');
+    }
     try {
-      final response = await http.put(
+      final response = await ApiClient.instance.raw.put(
         Uri.parse('$baseUrl/assign_admin.php'),
         headers: _headers,
         body: jsonEncode({
@@ -469,8 +524,11 @@ class ChatService {
     required int sessionId,
     required int adminId,
   }) async {
+    if (CmApi.enabled) {
+      return _cm(() => CmApi.call('POST', '/biddee/admin/support/sessions/$sessionId/close'), _map, 'ปิดห้องแล้ว');
+    }
     try {
-      final response = await http.put(
+      final response = await ApiClient.instance.raw.put(
         Uri.parse('$baseUrl/close_session.php'),
         headers: _headers,
         body: jsonEncode({
@@ -500,5 +558,29 @@ class ChatService {
         error: e.toString(),
       );
     }
+  }
+
+  // ── ทาง cm-api ──
+
+  static Future<ChatApiResponse<T>> _cm<T>(
+      Future<dynamic> Function() call, T Function(dynamic data) map, String okMessage) async {
+    try {
+      return ChatApiResponse<T>(success: true, message: okMessage, data: map(await call()));
+    } on AppError catch (error) {
+      return ChatApiResponse<T>(success: false, message: error.message, error: error.code);
+    }
+  }
+
+  static Map<String, dynamic> _map(dynamic data) =>
+      data is Map ? Map<String, dynamic>.from(data) : <String, dynamic>{};
+
+  static List<Map<String, dynamic>> _list(dynamic data) =>
+      data is List ? data.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList() : [];
+
+  static List<ChatMessage> _messages(dynamic data) {
+    final rows = data is Map ? data['messages'] : data;
+    return rows is List
+        ? rows.whereType<Map>().map((e) => ChatMessage.fromJson(Map<String, dynamic>.from(e))).toList()
+        : <ChatMessage>[];
   }
 }

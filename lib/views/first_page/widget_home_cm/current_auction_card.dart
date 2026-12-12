@@ -1,26 +1,42 @@
 import 'package:flutter/material.dart';
+import 'package:e_auction/theme/theme_controller.dart';
+import 'package:e_auction/theme/bid_palette.dart';
+import 'package:e_auction/models/auction.dart';
+import 'package:e_auction/core/app_error.dart';
+import 'package:e_auction/core/app_log.dart';
 import 'package:e_auction/views/first_page/auction_page/auction_detail_view_page.dart';
 import 'package:e_auction/views/first_page/auction_page/quantity_reduction_auction_detail_page.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:e_auction/utils/format.dart';
 import 'package:e_auction/utils/time_calculator.dart';
 import 'dart:async';
+import 'package:e_auction/views/first_page/widgets/image_cache_size.dart';
 
 class CurrentAuctionCard extends StatefulWidget {
-  final Map<String, dynamic> auctionData;
+  final Auction auction;
 
   const CurrentAuctionCard({
     super.key,
-    required this.auctionData,
+    required this.auction,
   });
 
   @override
   State<CurrentAuctionCard> createState() => _CurrentAuctionCardState();
 }
 
+/// สถานะ model → ข้อความเดิมที่ TimeCalculator ใช้
+String _legacyStatus(AuctionStatus s) => switch (s) {
+      AuctionStatus.live => 'current',
+      AuctionStatus.upcoming => 'upcoming',
+      AuctionStatus.ended => 'completed',
+      AuctionStatus.unknown => 'unknown',
+    };
+
 class _CurrentAuctionCardState extends State<CurrentAuctionCard> {
   Timer? _timer;
   String _timeRemaining = '';
+
+  Auction get _a => widget.auction;
 
   @override
   void initState() {
@@ -36,22 +52,17 @@ class _CurrentAuctionCardState extends State<CurrentAuctionCard> {
   }
 
   void _startTimer() {
-    _timer = Timer.periodic(Duration(seconds: 1), (timer) {
+    _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
       _updateTimeRemaining();
     });
   }
 
   void _updateTimeRemaining() {
-    final startDate = _parseDateTime(widget.auctionData['auction_start_date']);
-    final endDate = _parseDateTime(widget.auctionData['auction_end_date']);
-    final status = widget.auctionData['status'] ?? 'unknown';
-    
     final timeRemaining = TimeCalculator.calculateTimeRemaining(
-      startDate: startDate,
-      endDate: endDate,
-      status: status,
+      startDate: _a.startAt,
+      endDate: _a.endAt,
+      status: _legacyStatus(_a.status),
     );
-    
     if (mounted) {
       setState(() {
         _timeRemaining = timeRemaining;
@@ -59,134 +70,80 @@ class _CurrentAuctionCardState extends State<CurrentAuctionCard> {
     }
   }
 
-  Color _getStatusColor(String status) {
-    // ถ้าเป็นการประมูลแบบลดตามจำนวน (AS03) ใช้สีม่วง
-    if (_isAS03Type()) {
-      return Colors.green;
-    }
-    
+  /// สีป้ายสถานะจากธีม (ตัวอักษรสีสถานะบนพื้นการ์ด อ่านออกทุกธีมทั้งบนรูปสว่างและมืด)
+  Color _getStatusColor(BuildContext context, AuctionStatus status) {
+    final bp = context.bp;
+    // AS03 ใช้สีเดียวกับกำลังประมูลเสมอ
+    if (_a.type == AuctionType.quantity) return bp.ok;
     switch (status) {
-      case 'current':
-        return Colors.green;
-      case 'upcoming':
-        return Colors.orange;
-      case 'completed':
-        return Colors.red;
-      default:
-        return Colors.grey;
+      case AuctionStatus.live:
+        return bp.ok;
+      case AuctionStatus.upcoming:
+        return bp.warn;
+      case AuctionStatus.ended:
+        return bp.bad;
+      case AuctionStatus.unknown:
+        return bp.muted;
     }
   }
 
-  String _getStatusText(String status) {
+  String _getStatusText(AuctionStatus status) {
     switch (status) {
-      case 'current':
+      case AuctionStatus.live:
         return 'กำลังประมูล';
-      case 'upcoming':
+      case AuctionStatus.upcoming:
         return 'ยังไม่เริ่ม';
-      case 'completed':
+      case AuctionStatus.ended:
         return 'สิ้นสุดแล้ว';
-      default:
+      case AuctionStatus.unknown:
         return 'ไม่ทราบสถานะ';
     }
   }
 
-  int _readPrice(dynamic raw) {
-    if (raw is double) return raw.round();
-    if (raw is int) return raw;
-    if (raw is String) return int.tryParse(raw) ?? 0;
-    return 0;
+  /// ยังไม่เริ่มแสดงราคาเริ่ม · เริ่มแล้วแสดงราคาปัจจุบัน (ยังไม่มีคนเสนอ = ราคาเริ่ม)
+  int _displayPrice(AuctionStatus status) {
+    if (status == AuctionStatus.upcoming) return _a.startingPrice;
+    return _a.currentPrice > 0 ? _a.currentPrice : _a.startingPrice;
   }
 
-  int _displayPrice() {
-    final status = widget.auctionData['status'] ?? '';
-    if (status == 'upcoming') {
-      return _readPrice(widget.auctionData['startingPrice']);
-    }
-    final current = _readPrice(widget.auctionData['currentPrice']);
-    if (current > 0) return current;
-    return _readPrice(widget.auctionData['startingPrice']);
-  }
-
-  // Helper method to check if this is AS03 type
-  bool _isAS03Type() {
-    final typeCode = widget.auctionData['quotation_type_code']?.toString() ?? '';
-    final typeCode2 = widget.auctionData['type_code']?.toString() ?? '';
-    return typeCode == 'AS03' || typeCode2 == 'AS03';
-  }
-
-  // Helper method to parse date time
-  DateTime? _parseDateTime(dynamic dateTimeValue) {
-
-    
-    if (dateTimeValue == null) {
-
-      return null;
-    }
-    
-    if (dateTimeValue is DateTime) {
-
-      return dateTimeValue;
-    } else if (dateTimeValue is String) {
-      try {
-        final parsed = DateTime.parse(dateTimeValue);
-
-        return parsed;
-      } catch (e) {
-
-        return null;
-      }
-    }
-    
-
-    return null;
+  void _open() {
+    // หน้ารายละเอียดยังรับ Map (ย้ายในชิ้นถัดไป)
+    final data = _a.toMap();
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => _a.type == AuctionType.quantity
+            ? QuantityReductionAuctionDetailPage(auctionData: data)
+            : AuctionDetailViewPage(auctionData: data),
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    final status = widget.auctionData['status'] ?? 'unknown';
+    final status = _a.status;
     final timeRemaining = _timeRemaining.isNotEmpty ? _timeRemaining : 'กำลังโหลด...';
-    final priceLabel = status == 'upcoming' ? 'ราคาเริ่มต้น' : 'ราคาปัจจุบัน';
-    
+    final priceLabel = status == AuctionStatus.upcoming ? 'ราคาเริ่มต้น' : 'ราคาปัจจุบัน';
 
-    
     return GestureDetector(
       onTap: () {
         try {
-          print('DEBUG: CurrentAuctionCard - Tapped on auction: ${widget.auctionData['title']}');
-          print('DEBUG: CurrentAuctionCard - Type code: ${widget.auctionData['quotation_type_code']}');
-          
-          if (widget.auctionData['quotation_type_code'] == 'AS03') {
-            print('DEBUG: CurrentAuctionCard - Navigating to QuantityReductionAuctionDetailPage');
-            Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (context) => QuantityReductionAuctionDetailPage(auctionData: widget.auctionData),
-              ),
-            );
-          } else {
-            print('DEBUG: CurrentAuctionCard - Navigating to AuctionDetailViewPage');
-            Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (context) => AuctionDetailViewPage(auctionData: widget.auctionData),
-              ),
-            );
-          }
+          _open();
         } catch (e) {
-          print('DEBUG: CurrentAuctionCard - Navigation error: $e');
+          AppLog.w('CurrentAuctionCard: เปิดหน้ารายละเอียดไม่ได้ $e');
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              content: Text('เกิดข้อผิดพลาดในการเปิดหน้า: $e'),
-              backgroundColor: Colors.red,
+              content: Text('เกิดข้อผิดพลาดในการเปิดหน้า: ${AppError.from(e).message}'),
+              backgroundColor: context.bp.bad,
             ),
           );
         }
       },
       child: Container(
         decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: const Color(0xFFE8E8E8)),
+          color: context.bp.surface,
+          borderRadius: BorderRadius.circular(context.bp.radiusSmall),
+          border: Border.all(color: context.bp.line),
         ),
         clipBehavior: Clip.antiAlias,
         child: Column(
@@ -196,39 +153,61 @@ class _CurrentAuctionCardState extends State<CurrentAuctionCard> {
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  _buildAuctionImage(widget.auctionData['image']),
+                  _buildAuctionImage(_a.image),
                   Positioned(
                     top: 8,
                     left: 8,
                     child: Container(
                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                       decoration: BoxDecoration(
-                        color: _getStatusColor(status),
-                        borderRadius: BorderRadius.circular(4),
+                        color: context.bp.surface,
+                        borderRadius: BorderRadius.circular(99),
+                        boxShadow: const [BoxShadow(color: Color(0x33000000), blurRadius: 4, offset: Offset(0, 1))],
                       ),
-                      child: Text(
-                        _getStatusText(status),
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 11,
-                          fontWeight: FontWeight.w500,
-                        ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Container(
+                            width: 6,
+                            height: 6,
+                            decoration: BoxDecoration(color: _getStatusColor(context, status), shape: BoxShape.circle),
+                          ),
+                          const SizedBox(width: 4),
+                          Text(
+                            _getStatusText(status),
+                            style: TextStyle(
+                              color: _getStatusColor(context, status),
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ),
+                  // เวลาที่เหลือบนป้ายพื้นมืดโปร่ง อ่านได้ทั้งบนรูปสว่างและรูปมืด (เป็นป้ายบนรูป จึงตั้งพื้นดำโปร่งตายตัว)
                   Positioned(
                     left: 8,
-                    right: 8,
                     bottom: 8,
-                    child: Text(
-                      timeRemaining,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w500,
-                        shadows: [Shadow(color: Colors.black54, blurRadius: 4)],
+                    right: 8,
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: const Color(0x99000000),
+                          borderRadius: BorderRadius.circular(99),
+                        ),
+                        child: Text(
+                          timeRemaining,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
                       ),
                     ),
                   ),
@@ -241,32 +220,32 @@ class _CurrentAuctionCardState extends State<CurrentAuctionCard> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    widget.auctionData['title']?.toString() ?? '',
+                    _a.title,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 13,
                       height: 1.25,
-                      color: Color(0xFF222222),
+                      color: context.bp.text,
                     ),
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    '$priceLabel ${Format.formatCurrency(_displayPrice())}',
+                    '$priceLabel ${Format.formatCurrency(_displayPrice(status))}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 15,
                       fontWeight: FontWeight.w600,
-                      color: Color(0xFFEE4D2D),
+                      color: context.bp.price,
                     ),
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    '${widget.auctionData['bidCount'] ?? 0} รายการเสนอราคา',
+                    'เสนอราคา ${_a.totalBids} ครั้ง',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 11, color: Color(0xFF8A8A8A)),
+                    style: TextStyle(fontSize: 11, color: context.bp.muted),
                   ),
                 ],
               ),
@@ -281,12 +260,15 @@ class _CurrentAuctionCardState extends State<CurrentAuctionCard> {
 
 // เพิ่มฟังก์ชัน helper สำหรับแสดงรูป (ใช้ cache เพื่อโหลดเร็ว)
 Widget _buildAuctionImage(String? imagePath) {
-  if (imagePath == null || imagePath.isEmpty) {
+  // ไม่มีรูป: วาดกรอบตามธีมแทนรูป noimage.jpg (ในรูปเป็นภาษาอังกฤษ "No Image available" พื้นขาว · รายงานไล่ใช้แอปข้อ 12, 13)
+  if (imagePath == null || imagePath.isEmpty || imagePath == 'assets/images/noimage.jpg') {
     return _imagePlaceholder();
   }
   if (imagePath.startsWith('http://') || imagePath.startsWith('https://')) {
     return CachedNetworkImage(
+
       imageUrl: imagePath,
+      memCacheWidth: imageCacheWidth(),
       fit: BoxFit.cover,
       placeholder: (context, url) => _imagePlaceholder(),
       errorWidget: (context, url, error) => _imagePlaceholder(),
@@ -302,9 +284,16 @@ Widget _buildAuctionImage(String? imagePath) {
 
 Widget _imagePlaceholder() {
   return Container(
-    color: Colors.grey[200],
+    color: activePalette.surfaceAlt,
     child: Center(
-      child: Icon(Icons.image_not_supported, color: Colors.grey[400], size: 32),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.image_outlined, color: activePalette.faint, size: 32),
+          const SizedBox(height: 4),
+          Text('ไม่มีรูปสินค้า', style: TextStyle(color: activePalette.muted, fontSize: 11)),
+        ],
+      ),
     ),
   );
 } 

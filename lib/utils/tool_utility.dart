@@ -2,8 +2,6 @@
 
 import 'dart:io';
 import 'package:bot_toast/bot_toast.dart';
-import 'package:dio/dio.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
@@ -22,11 +20,6 @@ class FontFamily {
 
 class ToolUtility {
   // static String urlAPI = "http://192.168.1.120:801/APIGateway_VMS/";
-
-  // static BaseOptions getOptionDio = BaseOptions(
-  //     baseUrl: urlAPI,
-  //     connectTimeout: ToolUtility.timeout,
-  //     receiveTimeout: ToolUtility.timeout);
 
   static String yyyyMMddDash = "yyyy-MM-dd";
   static String ddMMyyyy = "dd/MM/yyyy";

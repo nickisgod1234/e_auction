@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>คู่มือทดสอบ BidDee บนเครื่องจริง (iPhone + Android)</title>
+<!-- คู่มือทีมทดสอบ: ติ๊กผลทีละข้อ ผลเก็บในเบราว์เซอร์ของเครื่องที่เปิด · กด "คัดลอกผล" แล้ววางใน LINE ได้ · ดับเบิลคลิกเปิดได้ (file://) -->
+<style>
+:root{--bg:#1e1e1e;--card:#2a2a2a;--card2:#323232;--line:#3d3d3d;--fg:#e8e6e3;--muted:#a19c95;--accent:#d9a441;--ok:#5fb87a;--bad:#e06c5a;--skip:#8a857e;--warn:#d9822b}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font-family:"Prompt",system-ui,sans-serif;font-size:15px;line-height:1.65}
+main{max-width:880px;margin:0 auto;padding:22px 16px 80px}
+h1{font-size:22px;margin:0 0 4px}
+h2{font-size:17px;margin:28px 0 8px;padding-top:8px;border-top:1px solid var(--line)}
+.muted{color:var(--muted)}
+.box{background:var(--card);border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:10px;padding:12px 14px;margin:10px 0}
+.box.warn{border-left-color:var(--warn);background:#3a2c1c}
+.box ol,.box ul{margin:6px 0;padding-left:22px}
+.item{background:var(--card);border:1px solid var(--line);border-left:4px solid var(--line);border-radius:10px;padding:10px 12px;margin:8px 0}
+.item.ok{border-left-color:var(--ok)}.item.bad{border-left-color:var(--bad)}.item.skip{border-left-color:var(--skip);opacity:.75}
+.item .t{font-weight:600}
+.item .id{color:var(--muted);font-size:12.5px;margin-right:6px}
+.osb{display:inline-block;font-size:11.5px;padding:0 7px;border-radius:9px;background:#2b2f3a;color:#c9d2e6;border:1px solid #444b5c;margin-left:6px;vertical-align:1px}
+.real{display:inline-block;font-size:11.5px;padding:0 7px;border-radius:9px;background:#3a2c1c;color:#f0b46a;border:1px solid #6b4a25;margin-left:6px;vertical-align:1px}
+.row{display:grid;grid-template-columns:72px 1fr;gap:2px 8px;font-size:14px;margin-top:4px}
+.row b{color:var(--muted);font-weight:500}
+.btns{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+button{font:inherit;font-size:14px;background:var(--card2);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:5px 12px;cursor:pointer}
+button.on-ok{background:#244a30;border-color:var(--ok)}button.on-bad{background:#4a2622;border-color:var(--bad)}button.on-skip{background:#3a3835;border-color:var(--skip)}
+textarea,input{font:inherit;font-size:14px;width:100%;background:#1a1a1a;color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:6px 8px;margin-top:6px}
+textarea{min-height:38px;resize:vertical}
+.bar{position:sticky;top:0;z-index:5;background:#1e1e1ef2;border-bottom:1px solid var(--line);padding:8px 0;margin-bottom:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.bar .sum{flex:1;font-size:14px}
+.meta{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+@media(max-width:560px){.meta{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<main>
+<h1>คู่มือทดสอบ BidDee บนเครื่องจริง (iPhone + Android)</h1>
+<p class="muted">สำหรับทีมทดสอบ · แอปรุ่น 1.1.1 (25) · iPhone ผ่าน TestFlight · Android ผ่าน Google Play (Internal testing) · อัปเดต 12 ธ.ค. 2026</p>
+
+<div class="bar"><span class="sum" id="sum">-</span><button id="copy">คัดลอกผล (วางใน LINE)</button><button id="reset">ล้างผล</button></div>
+
+<div class="box warn"><b>แอปรุ่นทดสอบ:</b> ด้านบนแอปมีแถบส้ม "ทดสอบ · เซิร์ฟเวอร์ dev" · ข้อมูลทั้งหมดเป็นข้อมูลทดสอบ ไม่กระทบลูกค้าจริง เสนอราคา จอง ลงขายได้เต็มที่ · <b>ถ้าไม่เห็นแถบส้ม ให้หยุดทดสอบแล้วแจ้งทันที</b></div>
+
+<h2>ก่อนเริ่ม</h2>
+<div class="box">
+<b>iPhone</b>
+<ol>
+<li>ติดตั้งแอป <b>TestFlight</b> จาก App Store</li>
+<li>เปิดอีเมลเชิญจาก Apple → <b>View in TestFlight</b> → <b>Accept</b> → <b>Install</b> แอป BidDee</li>
+<li>ถ้าเครื่องมี BidDee จาก App Store อยู่ TestFlight จะติดตั้งทับ (ทดสอบเสร็จ ลงจาก App Store ใหม่ได้)</li>
+<li>เจอปัญหา: <b>จับภาพหน้าจอ</b> (ปุ่มข้าง + เพิ่มเสียง) → แตะภาพที่มุมจอ → <b>Share Beta Feedback</b> → พิมพ์สั้นๆ แล้วส่ง</li>
+</ol>
+<b>Android</b>
+<ol>
+<li>ส่งอีเมล Google (Gmail) ที่ใช้ใน Play Store บนมือถือให้ผู้ดูแลการทดสอบ เพื่อเพิ่มเข้ารายชื่อผู้ทดสอบ</li>
+<li>เปิดลิงก์รับคำเชิญที่ผู้ดูแลส่งให้ (ล็อกอินด้วยบัญชี Google เดียวกัน) → <b>Become a tester</b> → กดลิงก์ไป Play Store → <b>อัปเดต</b> หรือ <b>ติดตั้ง</b> BidDee</li>
+<li>Play Store ไม่ขึ้นปุ่มอัปเดต: รอ 5–10 นาที แล้วปิด/เปิด Play Store ใหม่ · ในหน้าแอปจะมีคำว่า "คุณเป็นผู้ทดสอบเวอร์ชันเบต้า"</li>
+<li>เจอปัญหา: <b>จับภาพหน้าจอ</b> (ปุ่มเปิด/ปิด + ลดเสียง) แล้วส่งภาพพร้อมคำอธิบายในกลุ่ม LINE</li>
+</ol>
+<b>ทั้ง 2 OS</b>
+<ol>
+<li>วิธี login: ถามผู้ดูแลการทดสอบก่อนเริ่ม</li>
+<li>กรอกชื่อและรุ่นเครื่องด้านล่าง แล้วไล่ทดสอบทีละข้อ กด <b>ผ่าน / ไม่ผ่าน / ข้าม</b> · ไม่ผ่านให้เขียนสิ่งที่เห็นในช่องหมายเหตุ</li>
+<li>ข้อที่มีป้าย <span class="real">เครื่องจริงเท่านั้น</span> สำคัญที่สุด เพราะทดสอบบนเครื่องจำลองไม่ได้ · ข้อที่มีป้าย <span class="osb">iPhone</span> หรือ <span class="osb">Android</span> ทำเฉพาะ OS นั้น ถ้าเครื่องคุณเป็นอีก OS ให้กด <b>ข้าม</b></li>
+</ol>
+</div>
+<div class="meta">
+<input id="who" placeholder="ชื่อผู้ทดสอบ">
+<input id="dev" placeholder="รุ่นเครื่องและรุ่นระบบ (เช่น iPhone 13 · iOS 26.1 หรือ Galaxy A54 · Android 15)">
+</div>
+
+<div id="list"></div>
+
+<h2>ส่งผล</h2>
+<div class="box">กด <b>คัดลอกผล</b> ด้านบน แล้ววางในแชท LINE ของทีม · ผลเก็บในเบราว์เซอร์เครื่องนี้ ปิดแล้วเปิดใหม่ยังอยู่ (ถ้าเปิดไฟล์เดิมในเบราว์เซอร์เดิม)</div>
+</main>
+<script>
+const R = 'real';
+const SECTIONS = [
+ ['1. เปิดแอปครั้งแรก', [
+  ['1.1','ติดตั้งแล้วเปิดครั้งแรก','เปิดแอปที่ติดตั้งจาก TestFlight (iPhone) หรือ Play Store (Android)','หน้าเปิดสีเรียบ เปลี่ยนเข้าหน้าโหลดไม่กระพริบขาว ไม่ค้าง',R],
+  ['1.2','ขอสิทธิ์แจ้งเตือน','อ่านหน้าอธิบาย แล้วกด อนุญาต','ป๊อปอัปของระบบขึ้น 1 ครั้ง (Android 12 ลงไปอาจไม่มีป๊อปอัป เป็นปกติ) กดแล้วเข้าแอปต่อได้',R],
+  ['1.3','เลขเวอร์ชันและแถบทดสอบ','ดูหน้า login','เห็นรุ่น 1.1.1 (25) และแถบส้ม "ทดสอบ · เซิร์ฟเวอร์ dev"'],
+ ]],
+ ['2. เข้าสู่ระบบ', [
+  ['2.1','login','login ตามวิธีที่ผู้ดูแลแจ้ง','เข้าหน้าแรกได้ ไม่มีข้อความแปลก'],
+  ['2.2','ตั้ง PIN / เข้าด้วย PIN','ตั้ง PIN แล้วออกจากระบบ เข้าใหม่ด้วย PIN','เข้าได้ภายในไม่กี่วินาที'],
+  ['2.3','กรอก PIN ผิด','กรอก PIN ผิด 1 ครั้ง','ข้อความภาษาไทยบอกชัดว่าผิด (ไม่ขึ้นรหัส error)'],
+  ['2.4','Face ID / ลายนิ้วมือ','ตั้งค่า → เปิดสวิตช์เข้าแอปด้วย Face ID (iPhone) หรือลายนิ้วมือ/ใบหน้า (Android) → ปิดแอปให้หมด → เปิดใหม่','ถามสแกนแล้วเข้าได้ · ยกเลิกแล้วใช้ PIN แทนได้',R],
+  ['2.5','เครื่องที่เข้าสู่ระบบ','ตั้งค่า → เครื่องที่เข้าสู่ระบบ','เห็นเครื่องนี้ในรายการ บอกว่าเป็นเครื่องปัจจุบัน'],
+ ]],
+ ['3. หน้าแรก', [
+  ['3.1','ความยินยอม','ครั้งแรกหลัง login','ขึ้นหน้าความยินยอม มีลิงก์ "อ่านฉบับเต็ม" เปิดหน้าเว็บได้ กดยอมรับแล้วไม่ถามซ้ำ'],
+  ['3.2','รายการประมูล','เลื่อนดู แล้วดึงลงเพื่อรีเฟรช','รูปขึ้นครบ เลื่อนลื่น ไม่กระตุก',R],
+  ['3.3','ค้นหา','แตะค้นหา พิมพ์ชื่อสินค้า','เจอรายการที่ตรง คีย์บอร์ดไทยพิมพ์ได้ปกติ (Android ลองทั้ง Gboard และคีย์บอร์ดของยี่ห้อเครื่อง)',R],
+ ]],
+ ['4. ประมูลราคา', [
+  ['4.1','รายละเอียด','เปิดรายการที่ยังไม่ปิด','รูป ราคาปัจจุบัน เวลานับถอยหลัง ถูกต้อง'],
+  ['4.2','เสนอราคา','ลงประมูล ยอมรับข้อตกลง แล้วเสนอราคา','ราคาปัจจุบันเปลี่ยนเป็นของเรา ขึ้นว่ากำลังชนะ'],
+  ['4.3','ราคาเปลี่ยนจากอีกเครื่อง','ใช้ 2 เครื่อง (คนละบัญชี) เปิดรายการเดียวกัน แล้วอีกเครื่องเสนอราคา','อีกเครื่องเห็นราคาใหม่ภายในไม่กี่วินาทีโดยไม่ต้องกดรีเฟรช',R],
+  ['4.4','ประมูลย้อนกลับ (ต่ำสุดชนะ)','เปิดรายการแบบย้อนกลับ เสนอราคาต่ำกว่าปัจจุบัน','รับราคาที่ต่ำกว่า ปฏิเสธราคาที่สูงกว่าพร้อมข้อความไทย'],
+  ['4.5','ประมูลของฉัน','เปิดเมนูประมูลของฉัน','แต่ละรายการบอก กำลังชนะ / ถูกแซง / ชนะ / แพ้ ถูกต้อง'],
+ ]],
+ ['5. ประมูลแบบจองจำนวน', [
+  ['5.1','จอง','เปิดรายการแบบจองจำนวน แล้วจอง 1 ชิ้น','จำนวนที่เหลือลดลง และขึ้นในประมูลของฉัน'],
+ ]],
+ ['6. ลงขายและโปรไฟล์', [
+  ['6.1','ลงขายด้วยกล้อง','ลงขาย → ถ่ายรูปด้วยกล้อง 1 รูป','ขอสิทธิ์กล้อง ถ่ายแล้วรูปขึ้นในฟอร์ม ส่งได้',R],
+  ['6.2','ลงขายด้วยรูปในเครื่อง','เลือกรูปจากคลังภาพ 2–3 รูป','ขอสิทธิ์รูปภาพ เลือกได้หลายรูป ส่งได้ สถานะรออนุมัติ',R],
+  ['6.3','แก้ไข / ยกเลิกการขาย','แก้ชื่อสินค้า แล้วยกเลิกการขาย','บันทึกได้ ยกเลิกแล้วสถานะเปลี่ยน'],
+  ['6.4','รูปโปรไฟล์และที่อยู่','เปลี่ยนรูปโปรไฟล์ แก้ที่อยู่จัดส่ง','บันทึกแล้วเปิดใหม่ยังเป็นค่าใหม่'],
+ ]],
+ ['7. บริการช่าง', [
+  ['7.1','แท็บบริการ','เปิดแท็บบริการ ดูรายชื่อช่าง','เปิดได้ ไม่มี error'],
+  ['7.2','สมัครเป็นช่าง','สมัครพร้อมแนบรูปใบรับรอง','ส่งได้ สถานะรออนุมัติ'],
+ ]],
+ ['8. แชทและการแจ้งเตือน', [
+  ['8.1','แชทกับเจ้าหน้าที่','ส่งข้อความ และส่งรูป','ข้อความ/รูปขึ้นทันที'],
+  ['8.2','แจ้งเตือนตอนแอปอยู่เบื้องหลัง','กดปุ่มโฮมออกจากแอป แล้วให้ผู้ดูแลตอบแชท หรือถูกแซงราคา','มีแจ้งเตือนขึ้นบนจอ',R],
+  ['8.3','แจ้งเตือนตอนปิดแอปหมด','ปัดปิดแอปออกจากหน้าสลับแอป แล้วรอแจ้งเตือน','ยังได้แจ้งเตือน',R],
+  ['8.4','แตะแจ้งเตือน','แตะแจ้งเตือนที่ได้','เปิดไปหน้าที่เกี่ยวข้อง (แชท / รายการประมูล) ไม่ใช่หน้าแรกเฉยๆ',R],
+  ['8.5','กล่องแจ้งเตือนในแอป','เปิดไอคอนกระดิ่ง','เห็นรายการแจ้งเตือน อ่านแล้วตัวเลขลดลง'],
+ ]],
+ ['9. ตั้งค่า', [
+  ['9.1','ธีม','ตั้งค่า → ธีมของแอป ลองทุกแบบ','ทุกหน้าอ่านออก ไม่มีตัวหนังสือจมพื้น'],
+  ['9.2','รับข่าวสาร','ปิด/เปิดสวิตช์ รับข่าวสาร','บันทึกได้ เปิดแอปใหม่ค่ายังอยู่'],
+  ['9.3','ปุ่มตั้งค่าแจ้งเตือน','กดปุ่มที่พาไปตั้งค่าแจ้งเตือนของเครื่อง','เปิดหน้าตั้งค่าของระบบ ที่แอป BidDee (iPhone: Settings · Android: การแจ้งเตือนของแอป)',R],
+  ['9.4','เอกสารกฎหมาย','กด ข้อตกลงการใช้งาน และ นโยบายความเป็นส่วนตัว','เปิดหน้าเว็บได้ทั้งคู่'],
+  ['9.5','ออกจากระบบ','ออกจากระบบ','กลับหน้า login'],
+ ]],
+ ['10. การใช้งานจริง', [
+  ['10.1','ไม่มีเน็ต','เปิดโหมดเครื่องบิน แล้วดึงรีเฟรชหน้าแรก','ข้อความไทยบอกว่าไม่มีเน็ต มีปุ่มลองใหม่ ไม่ค้าง ไม่เด้งออก',R],
+  ['10.2','สลับแอปไปมา','ออกไปแอปอื่น 2–3 นาที แล้วกลับมา','กลับมาที่หน้าเดิม ข้อมูลอัปเดต ไม่ต้อง login ใหม่',R],
+  ['10.3','ตัวหนังสือใหญ่','ตั้งค่าเครื่อง → ขนาดตัวอักษรใหญ่สุด (iPhone: จอภาพ → ขนาดข้อความ · Android: จอแสดงผล → ขนาดและรูปแบบตัวอักษร) แล้วเปิดแอป','ปุ่มและข้อความไม่ล้น ไม่ทับกัน',R],
+  ['10.4','ความลื่น / แบตเตอรี่','ใช้งานต่อเนื่อง 10–15 นาที','ไม่ร้อนผิดปกติ ไม่กระตุก ไม่เด้งออกเอง',R],
+  ['10.5','ปุ่มย้อนกลับ','กดปุ่ม/ปัดย้อนกลับของระบบ จากหน้ารายละเอียด แชท ฟอร์มลงขาย และหน้าแรก','ย้อนทีละหน้าถูกต้อง · หน้าแรกกดย้อนแล้วออกจากแอป (หรือถามก่อนออก) ไม่ค้างจอขาว',R,'A'],
+  ['10.6','หมุนจอ / แบ่งจอ','เปิดหมุนจออัตโนมัติ แล้วหมุนเครื่องในหน้าแรกและหน้ารายละเอียด','จอไม่พัง ข้อมูลที่กรอกไม่หาย',R,'A'],
+  ['10.7','ประหยัดแบตเตอรี่','เปิดโหมดประหยัดพลังงาน ปิดแอป แล้วรอแจ้งเตือนแชท/ถูกแซง','ยังได้แจ้งเตือน (ช้าได้เล็กน้อย) · ถ้าไม่ได้ ให้จดยี่ห้อเครื่อง',R,'A'],
+  ['10.8','Dynamic Island / รอยบาก','ดูหน้าแรก แชท และหน้ารายละเอียดบน iPhone ที่มีรอยบากหรือ Dynamic Island','แถบส้มและหัวหน้าไม่ถูกบัง ปุ่มล่างไม่ทับแถบโฮม',R,'I'],
+ ]],
+];
+const KEY='biddee-tf-test-v1';
+let st={}; try{st=JSON.parse(localStorage.getItem(KEY)||'{}')}catch(e){}
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(st))}catch(e){};summary()};
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const all=SECTIONS.flatMap(s=>s[1]);
+function render(){
+ document.getElementById('list').innerHTML=SECTIONS.map(([title,items])=>'<h2>'+esc(title)+'</h2>'+items.map(([id,t,d,s,r,os])=>{
+  const v=(st[id]||{}).v||'';
+  return '<div class="item '+v+'" data-id="'+id+'"><div class="t"><span class="id">'+id+'</span>'+esc(t)+(r?'<span class="real">เครื่องจริงเท่านั้น</span>':'')+(os==='A'?'<span class="osb">Android</span>':os==='I'?'<span class="osb">iPhone</span>':'')+'</div>'+
+  '<div class="row"><b>ทำ</b><span>'+esc(d)+'</span><b>ต้องเห็น</b><span>'+esc(s)+'</span></div>'+
+  '<div class="btns">'+[['ok','ผ่าน'],['bad','ไม่ผ่าน'],['skip','ข้าม']].map(([k,l])=>'<button data-v="'+k+'" class="'+(v===k?'on-'+k:'')+'">'+l+'</button>').join('')+'</div>'+
+  '<textarea placeholder="หมายเหตุ (ไม่ผ่าน: เห็นอะไร ทำอะไรก่อนหน้า)">'+esc((st[id]||{}).n||'')+'</textarea></div>'}).join('')).join('');
+}
+document.getElementById('list').addEventListener('click',e=>{const b=e.target.closest('button[data-v]');if(!b)return;const id=b.closest('.item').dataset.id;st[id]=st[id]||{};st[id].v=st[id].v===b.dataset.v?'':b.dataset.v;save();render()});
+document.getElementById('list').addEventListener('input',e=>{if(e.target.tagName!=='TEXTAREA')return;const id=e.target.closest('.item').dataset.id;st[id]=st[id]||{};st[id].n=e.target.value;save()});
+['who','dev'].forEach(k=>{const el=document.getElementById(k);el.value=st['_'+k]||'';el.addEventListener('input',()=>{st['_'+k]=el.value;save()})});
+function summary(){const c={ok:0,bad:0,skip:0};all.forEach(([id])=>{const v=(st[id]||{}).v;if(c[v]!==undefined)c[v]++});
+ document.getElementById('sum').textContent='ผ่าน '+c.ok+' · ไม่ผ่าน '+c.bad+' · ข้าม '+c.skip+' · เหลือ '+(all.length-c.ok-c.bad-c.skip)+' / '+all.length;return c}
+function text(){const c=summary();const L={ok:'✅',bad:'❌',skip:'⏭️'};let out='ผลทดสอบ BidDee 1.1.1 (25) บนเครื่องจริง\nผู้ทดสอบ: '+(st._who||'-')+'\nเครื่อง: '+(st._dev||'-')+'\nผ่าน '+c.ok+' · ไม่ผ่าน '+c.bad+' · ข้าม '+c.skip+' / '+all.length+'\n';
+ const bad=all.filter(([id])=>(st[id]||{}).v==='bad');if(bad.length){out+='\nไม่ผ่าน:\n'+bad.map(([id,t])=>'❌ '+id+' '+t+((st[id]||{}).n?' — '+st[id].n:'')).join('\n')+'\n'}
+ const rest=all.filter(([id])=>(st[id]||{}).v!=='bad'&&(st[id]||{}).n);if(rest.length){out+='\nหมายเหตุอื่น:\n'+rest.map(([id,t])=>(L[(st[id]||{}).v]||'•')+' '+id+' '+t+' — '+st[id].n).join('\n')+'\n'}
+ const left=all.filter(([id])=>!(st[id]||{}).v);if(left.length)out+='\nยังไม่ได้ทดสอบ: '+left.map(([id])=>id).join(', ');return out}
+document.getElementById('copy').addEventListener('click',()=>{const t=text();const done=()=>alert('คัดลอกแล้ว วางใน LINE ได้เลย');
+ if(navigator.clipboard&&window.isSecureContext){navigator.clipboard.writeText(t).then(done,()=>fallback(t,done))}else fallback(t,done)});
+function fallback(t,done){const a=document.createElement('textarea');a.value=t;document.body.appendChild(a);a.select();try{document.execCommand('copy');done()}catch(e){prompt('คัดลอกข้อความนี้',t)}a.remove()}
+document.getElementById('reset').addEventListener('click',()=>{if(confirm('ล้างผลทั้งหมดในเครื่องนี้?')){st={};save();render();['who','dev'].forEach(k=>document.getElementById(k).value='')}});
+render();summary();
+</script>
+</body>
+</html>

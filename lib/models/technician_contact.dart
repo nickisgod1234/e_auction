@@ -1,15 +1,19 @@
 class TechnicianMessage {
+  /// รหัสข้อความจากเซิร์ฟเวอร์ (ทาง cm-api ใช้เป็น after_id) · ทางเดิมไม่มี = ''
+  final String id;
   final String senderId;
   final String text;
   final String sentAt;
 
   const TechnicianMessage({
+    this.id = '',
     required this.senderId,
     required this.text,
     required this.sentAt,
   });
 
   Map<String, dynamic> toJson() => {
+        if (id.isNotEmpty) 'id': id,
         'senderId': senderId,
         'text': text,
         'sentAt': sentAt,
@@ -17,6 +21,7 @@ class TechnicianMessage {
 
   factory TechnicianMessage.fromJson(Map<String, dynamic> json) {
     return TechnicianMessage(
+      id: json['id']?.toString() ?? '',
       senderId: json['senderId']?.toString() ?? '',
       text: json['text']?.toString() ?? '',
       sentAt: json['sentAt']?.toString() ?? '',

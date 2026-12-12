@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:e_auction/theme/theme_controller.dart';
+import 'package:e_auction/theme/bid_palette.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:e_auction/services/product_approval_service.dart';
 import 'package:e_auction/services/seller_phone_resolver.dart';
+import 'package:e_auction/views/first_page/widgets/image_cache_size.dart';
 
 class ProductDetailModal extends StatelessWidget {
   final ProductQuotation product;
@@ -9,10 +12,15 @@ class ProductDetailModal extends StatelessWidget {
   /// เบอร์ที่หน้าอนุมัติเติมมาให้ ใช้เมื่อ ERP ไม่ส่ง phone มา
   final String? resolvedPhone;
 
+  /// หน้าอนุมัติส่งตัวสั่งอนุมัติ/ปฏิเสธจริงมาให้ (status = approved / rejected)
+  /// หน้าที่เรียกต้องส่งผลไปเซิร์ฟเวอร์และรีเฟรชรายการเอง · ถ้าไม่ส่งมา จะไม่แสดงปุ่มอนุมัติ/ปฏิเสธ
+  final Future<void> Function(String status, String comment)? onDecision;
+
   const ProductDetailModal({
     super.key,
     required this.product,
     this.resolvedPhone,
+    this.onDecision,
   });
 
   String get _phone => SellerPhoneResolver.display(
@@ -91,24 +99,26 @@ class ProductDetailModal extends StatelessWidget {
           ),
           
           // Action Buttons
-          if (product.canApprove) ...[
+          if (product.canApprove && onDecision != null) ...[
             Divider(),
             Row(
               children: [
                 Expanded(
                   child: OutlinedButton.icon(
+                    key: const ValueKey('detail_reject'),
                     onPressed: () => _showApprovalDialog(context, 'rejected'),
-                    icon: Icon(Icons.close, color: Colors.red),
-                    label: Text('ปฏิเสธ', style: TextStyle(color: Colors.red)),
+                    icon: Icon(Icons.close, color: context.bp.bad),
+                    label: Text('ปฏิเสธ', style: TextStyle(color: context.bp.bad)),
                   ),
                 ),
                 SizedBox(width: 12),
                 Expanded(
                   child: ElevatedButton.icon(
+                    key: const ValueKey('detail_approve'),
                     onPressed: () => _showApprovalDialog(context, 'approved'),
                     icon: Icon(Icons.check),
                     label: Text('อนุมัติ'),
-                    style: ElevatedButton.styleFrom(backgroundColor: Colors.green),
+                    style: ElevatedButton.styleFrom(backgroundColor: context.bp.ok, foregroundColor: context.bp.isDark ? context.bp.bg : context.bp.surface),
                   ),
                 ),
               ],
@@ -128,16 +138,16 @@ class ProductDetailModal extends StatelessWidget {
           style: TextStyle(
             fontSize: 16,
             fontWeight: FontWeight.bold,
-            color: Colors.blue[800],
+            color: activePalette.primary,
           ),
         ),
         SizedBox(height: 8),
         Container(
           padding: EdgeInsets.all(12),
           decoration: BoxDecoration(
-            color: Colors.grey[100],
+            color: activePalette.bg,
             borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: Colors.grey[300]!),
+            border: Border.all(color: activePalette.line),
           ),
           child: Column(
             children: children,
@@ -159,14 +169,14 @@ class ProductDetailModal extends StatelessWidget {
               '$label:',
               style: TextStyle(
                 fontWeight: FontWeight.w500,
-                color: Colors.grey[700],
+                color: activePalette.muted,
               ),
             ),
           ),
           Expanded(
             child: Text(
               value,
-              style: TextStyle(color: Colors.black87),
+              style: TextStyle(color: activePalette.text),
             ),
           ),
         ],
@@ -184,21 +194,21 @@ class ProductDetailModal extends StatelessWidget {
           style: TextStyle(
             fontSize: 16,
             fontWeight: FontWeight.bold,
-            color: Colors.blue[800],
+            color: context.bp.primary,
           ),
         ),
         SizedBox(height: 8),
         Container(
           padding: EdgeInsets.all(12),
           decoration: BoxDecoration(
-            color: Colors.grey[100],
+            color: context.bp.bg,
             borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: Colors.grey[300]!),
+            border: Border.all(color: context.bp.line),
           ),
           child: product.imageUrls.isEmpty
               ? Text(
                   'ไม่มีรูปภาพ',
-                  style: TextStyle(color: Colors.grey[600]),
+                  style: TextStyle(color: context.bp.muted),
                 )
               : Wrap(
                   spacing: 8,
@@ -211,15 +221,17 @@ class ProductDetailModal extends StatelessWidget {
                         height: 80,
                         decoration: BoxDecoration(
                           borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: Colors.grey[300]!),
+                          border: Border.all(color: context.bp.line),
                         ),
                         child: ClipRRect(
                           borderRadius: BorderRadius.circular(8),
                           child: CachedNetworkImage(
+
                             imageUrl: imageUrl,
+                            memCacheWidth: imageCacheWidth(),
                             fit: BoxFit.cover,
                             placeholder: (context, url) => Container(
-                              color: Colors.grey[200],
+                              color: context.bp.surfaceAlt,
                               child: Center(
                                 child: SizedBox(
                                   width: 30,
@@ -230,8 +242,8 @@ class ProductDetailModal extends StatelessWidget {
                             ),
                             errorWidget: (context, url, error) {
                               return Container(
-                                color: Colors.grey[200],
-                                child: Icon(Icons.image_not_supported, color: Colors.grey[400]),
+                                color: context.bp.surfaceAlt,
+                                child: Icon(Icons.image_not_supported, color: context.bp.faint),
                               );
                             },
                             fadeInDuration: const Duration(milliseconds: 200),
@@ -276,7 +288,9 @@ class ProductDetailModal extends StatelessWidget {
                 minScale: 0.5,
                 maxScale: 3.0,
                 child: CachedNetworkImage(
+
                   imageUrl: imageUrl,
+                  memCacheWidth: imageCacheWidth(),
                   fit: BoxFit.contain,
                   placeholder: (context, url) => Container(
                     width: 300,
@@ -300,9 +314,9 @@ class ProductDetailModal extends StatelessWidget {
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        Icon(Icons.image_not_supported, color: Colors.grey[400], size: 64),
+                        Icon(Icons.image_not_supported, color: context.bp.faint, size: 64),
                         SizedBox(height: 16),
-                        Text('ไม่สามารถโหลดรูปภาพได้', style: TextStyle(color: Colors.grey[400], fontSize: 16)),
+                        Text('ไม่สามารถโหลดรูปภาพได้', style: TextStyle(color: context.bp.faint, fontSize: 16)),
                       ],
                     ),
                   ),
@@ -335,39 +349,66 @@ class ProductDetailModal extends StatelessWidget {
     );
   }
 
-  void _showApprovalDialog(BuildContext context, String status) {
+  void _showApprovalDialog(BuildContext modalContext, String status) {
+    final approve = status == 'approved';
+    // ไม่ dispose เอง เพราะช่องกรอกยังอยู่บนจอระหว่างป๊อปอัปกำลังปิด (ปล่อยให้ GC เก็บ)
+    final commentController = TextEditingController();
+    String? error;
     showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(status == 'approved' ? 'อนุมัติสินค้า' : 'ปฏิเสธสินค้า'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('ชื่อสินค้า: ${product.description ?? '-'}'),
-            SizedBox(height: 8),
-            Text('เบอร์โทร: $_phone'),
-            SizedBox(height: 8),
-            Text('ราคาเริ่มต้น: ${product.formattedPrice}'),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: Text('ยกเลิก'),
-          ),
-          ElevatedButton(
-            onPressed: () {
-              Navigator.pop(context);
-              Navigator.pop(context); // ปิด modal ด้วย
-              // TODO: Call approval API
-            },
-            child: Text(status == 'approved' ? 'อนุมัติ' : 'ปฏิเสธ'),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: status == 'approved' ? Colors.green : Colors.red,
+      context: modalContext,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) => AlertDialog(
+          title: Text(approve ? 'อนุมัติสินค้า' : 'ปฏิเสธสินค้า'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('ชื่อสินค้า: ${product.description ?? '-'}'),
+                SizedBox(height: 8),
+                Text('เบอร์โทร: $_phone'),
+                SizedBox(height: 8),
+                Text('ราคาเริ่มต้น: ${product.formattedPrice}'),
+                SizedBox(height: 12),
+                TextField(
+                  key: const ValueKey('detail_decision_comment'),
+                  controller: commentController,
+                  maxLines: 2,
+                  decoration: InputDecoration(
+                    labelText: approve ? 'หมายเหตุ (ไม่บังคับ)' : 'เหตุผลที่ปฏิเสธ *',
+                    border: const OutlineInputBorder(),
+                    errorText: error,
+                  ),
+                ),
+              ],
             ),
           ),
-        ],
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: Text('ยกเลิก'),
+            ),
+            ElevatedButton(
+              key: const ValueKey('detail_decision_confirm'),
+              onPressed: () {
+                final comment = commentController.text.trim();
+                // เซิร์ฟเวอร์บังคับให้ปฏิเสธต้องมีเหตุผล ตรวจก่อนส่งจะได้ไม่เสียรอบ
+                if (!approve && comment.isEmpty) {
+                  setDialogState(() => error = 'กรุณาใส่เหตุผลที่ปฏิเสธ');
+                  return;
+                }
+                Navigator.pop(dialogContext);
+                Navigator.pop(modalContext); // ปิดหน้ารายละเอียดด้วย
+                // หน้าอนุมัติส่งผลไปเซิร์ฟเวอร์ แจ้งผล และโหลดรายการใหม่
+                onDecision?.call(status, comment);
+              },
+              style: ElevatedButton.styleFrom(
+                backgroundColor: approve ? modalContext.bp.ok : modalContext.bp.bad,
+              ),
+              child: Text(approve ? 'อนุมัติ' : 'ปฏิเสธ'),
+            ),
+          ],
+        ),
       ),
     );
   }

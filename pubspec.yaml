@@ -16,7 +16,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-version: 1.1.1+24
+version: 1.1.1+25
 
 environment:
   sdk: ^3.6.0
@@ -45,7 +45,6 @@ dependencies:
   file_picker: ^8.0.7
   camera: ^0.11.1
   flutter_holo_date_picker: ^2.0.0
-  dio: ^5.4.0
   intl: ^0.19.0
   image_picker: ^1.1.2
   badges: ^3.1.2
@@ -64,6 +63,12 @@ dependencies:
   path: ^1.8.3
   cached_network_image: ^3.3.1
   package_info_plus: ^8.0.0
+  firebase_crashlytics: ^4.3.10
+  flutter_secure_storage: 10.0.0
+  # Face ID / ลายนิ้วมือ ล็อกแอปตอนเปิด · ตรึง 2.3.0 เพราะรุ่นใหม่กว่าต้องใช้ Flutter 3.29 ขึ้นไป
+  local_auth: 2.3.0
+  # ข้อความหน้าสแกนบน Android เป็นภาษาไทย (AndroidAuthMessages) · ตรึงรุ่นเดียวกับที่ local_auth 2.3.0 เลือก
+  local_auth_android: 1.0.51
 
 
 flutter_icons:
@@ -84,6 +89,16 @@ dev_dependencies:
   # package. See that file for information about deactivating specific lint
   # rules and activating additional ones.
   flutter_lints: ^5.0.0
+  # test บนเครื่อง (กดป๊อปอัปของระบบได้) ล็อกรุ่นไว้ เพราะ 3.16 ขึ้นไปต้องใช้ Flutter 3.32
+  patrol: 3.15.2
+
+# ค่าที่ patrol_cli ใช้หาแอปบนเครื่องทดสอบ
+patrol:
+  app_name: BidDee
+  android:
+    package_name: com.cloudmate.th.e_auction
+  ios:
+    bundle_id: com.cloudmate.th.eauction
 
 # For information on the generic Dart part of this file, see the
 # following page: https://dart.dev/tools/pub/pubspec
@@ -97,6 +112,7 @@ flutter:
   uses-material-design: true
   assets:
     - assets/images/
+    - assets/images/splash/
     - assets/images/skills/
     - assets/images/skills/samples/
     - assets/fonts/

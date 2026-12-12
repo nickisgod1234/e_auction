@@ -43,23 +43,27 @@
 	<true/>
 	<key>NSAppTransportSecurity</key>
 	<dict>
-		<key>NSAllowsArbitraryLoads</key>
+		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 	<key>NSCameraUsageDescription</key>
-	<string>BidDee needs access to your camera to let you take and set your profile picture in the app.</string>
+	<string>BidDee ใช้กล้องเมื่อคุณกดถ่ายรูป เพื่อตั้งรูปโปรไฟล์ ถ่ายรูปสินค้าที่ลงประมูล และรูปผลงานหรือเอกสารตอนสมัครเป็นช่าง</string>
 	<key>NSContactsUsageDescription</key>
-	<string>BidDee needs access to your contacts to allow you to connect with and invite people you know.</string>
+	<string>BidDee ไม่ได้อ่านรายชื่อติดต่อของคุณ ข้อความนี้มีไว้ตามข้อกำหนดของระบบเท่านั้น</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>BidDee ใช้ Face ID เพื่อปลดล็อกแอปแทนการกรอก PIN เมื่อคุณเปิดใช้ในหน้าตั้งค่า</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
-	<string>BidDee needs access to your location to provide seamless location-based services even when the app is in use or running in the background.</string>
+	<string>BidDee ไม่ได้ใช้ตำแหน่งของคุณ ข้อความนี้มีไว้ตามข้อกำหนดของระบบเท่านั้น</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>BidDee needs access to your location to provide location-based services and improve your experience.</string>
+	<string>BidDee ไม่ได้ใช้ตำแหน่งของคุณ ข้อความนี้มีไว้ตามข้อกำหนดของระบบเท่านั้น</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>BidDee needs access to your microphone to enable voice features within the app.</string>
+	<string>BidDee ไม่บันทึกเสียง ระบบกล้องที่แอปใช้ถ่ายรูปอาจขอสิทธิ์ไมโครโฟนร่วมด้วย ปฏิเสธได้โดยไม่กระทบการใช้งาน</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>BidDee needs access to your photo library to allow you to choose a photo for your profile picture.</string>
+	<string>BidDee ใช้คลังรูปภาพเมื่อคุณกดเลือกรูป เพื่อตั้งรูปโปรไฟล์ ใส่รูปสินค้าที่ลงประมูล และรูปผลงานหรือเอกสารตอนสมัครเป็นช่าง</string>
 	<key>NSUserNotificationUsageDescription</key>
-	<string>BidDee needs to send you notifications about auction updates, bidding status, and important events.</string>
+	<string>BidDee ส่งแจ้งเตือนเรื่องผลประมูล สถานะการเสนอราคา การอนุมัติ และข้อความแชทถึงคุณ</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

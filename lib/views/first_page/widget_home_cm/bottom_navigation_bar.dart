@@ -1,14 +1,15 @@
 import 'dart:async';
+import 'package:e_auction/theme/bid_palette.dart';
 
 import 'package:flutter/material.dart';
 import 'package:e_auction/theme/app_theme.dart';
-import 'package:e_auction/views/first_page/add_auction_page/add_auction_page.dart';
-import 'package:e_auction/views/first_page/my_products_page/my_products_page.dart';
-import 'package:e_auction/views/first_page/service_page/service_products_page.dart';
-import 'package:e_auction/views/first_page/chat_page/chat_page.dart';
-import 'package:e_auction/views/first_page/admin_dashboard/admin_dashboard.dart';
 import 'package:e_auction/services/chat_unread_service.dart';
 import 'package:e_auction/utils/user_data_manager.dart';
+import 'package:e_auction/core/app_error.dart';
+import 'package:e_auction/core/cm_api.dart';
+import 'package:e_auction/core/refresh_policy.dart';
+import 'package:e_auction/services/push_notification_service.dart';
+import 'package:e_auction/services/auth_service/cm_auth_service.dart';
 
 class CustomBottomNavigationBar extends StatefulWidget {
   final int currentIndex;
@@ -27,12 +28,16 @@ class CustomBottomNavigationBar extends StatefulWidget {
 
 class _CustomBottomNavigationBarState extends State<CustomBottomNavigationBar>
     with WidgetsBindingObserver {
-  /// แอปไม่มี push notification จึงต้อง poll เพื่อให้ badge อัปเดตเอง
+  /// ทางเดิม: ไม่มี push จึงต้อง poll เพื่อให้ badge อัปเดตเอง
   static const Duration _pollInterval = Duration(seconds: 30);
+
+  /// ทาง cm-api: นับใหม่เมื่อได้ push chat_message · กลับมาเปิดแอป · สำรองทุก 2 นาที (F1 · เดิมทุก 30 วิ)
+  static const Duration _cmFallback = Duration(minutes: 2);
 
   bool _isAdmin = false;
   int _unreadCount = 0;
   Timer? _pollingTimer;
+  RefreshPolicy? _refresh;
 
   @override
   void initState() {
@@ -45,12 +50,14 @@ class _CustomBottomNavigationBarState extends State<CustomBottomNavigationBar>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _pollingTimer?.cancel();
+    _refresh?.dispose();
     super.dispose();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) {
+    // ทาง cm-api RefreshPolicy ดึงให้ตอนกลับมาเปิดแล้ว
+    if (state == AppLifecycleState.resumed && _refresh == null) {
       _refreshUnreadCount();
     }
   }
@@ -67,6 +74,19 @@ class _CustomBottomNavigationBarState extends State<CustomBottomNavigationBar>
     if (isAdmin) return;
 
     await _refreshUnreadCount();
+    if (!mounted) return;
+    if (CmApi.enabled) {
+      _refresh = RefreshPolicy(
+        onRefresh: (_) => _refreshUnreadCount(),
+        interval: () => _cmFallback,
+        isActive: () => mounted && (ModalRoute.of(context)?.isCurrent ?? true),
+        pushes: PushNotificationService.messages,
+        pushTypes: const {'chat_message'},
+        // ข้อความของห้องที่เปิดอยู่บนจอ: หน้าแชทดึงแล้วทำเครื่องหมายอ่านเอง ถ้านับพร้อมกันอาจได้ 1 แล้วค้าง (ผลตรวจ F1)
+        pushFilter: (data) => !PushNotificationService.isOpenRoom(data),
+      )..start();
+      return;
+    }
     _pollingTimer = Timer.periodic(_pollInterval, (_) {
       _refreshUnreadCount();
     });
@@ -83,50 +103,43 @@ class _CustomBottomNavigationBarState extends State<CustomBottomNavigationBar>
     });
   }
 
-  Future<void> _navigateToAddAuction(BuildContext context) {
-    return Navigator.push(
-      context,
-      MaterialPageRoute(builder: (context) => AddAuctionPage()),
-    );
-  }
-
-  // นำทางไปหน้าแชท (ตรวจสอบ role)
-  Future<void> _navigateToChat(BuildContext context) async {
-    if (_isAdmin) {
-      // Admin ไปหน้า Dashboard
-      await Navigator.push(
-        context,
-        MaterialPageRoute(builder: (context) => AdminDashboard()),
-      );
-      return;
+  @override
+  void didUpdateWidget(CustomBottomNavigationBar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // ออกจากแท็บแชทแล้วนับใหม่ เพราะหน้าแชท mark read ให้แล้ว
+    if (oldWidget.currentIndex == chatTab && widget.currentIndex != chatTab) {
+      _refreshUnreadCount();
     }
-
-    // Customer ไปหน้า Chat แล้วนับใหม่ เพราะหน้าแชท mark read ให้แล้ว
-    await Navigator.push(
-      context,
-      MaterialPageRoute(builder: (context) => ChatPage()),
-    );
-    await _refreshUnreadCount();
   }
 
+  /// ลำดับเมนู แชท/แอดมิน บนแถบล่าง
+  static const int chatTab = 4;
+
+  /// แตะแชท/แอดมิน: แอดมินถามสิทธิ์จากเซิร์ฟเวอร์ก่อน ไม่เชื่อค่าในเครื่อง (B2) · ไม่มีสิทธิ์แล้วไม่เปลี่ยนแท็บ
+  Future<bool> _canOpenChatTab(BuildContext context) async {
+    if (!(_isAdmin && CmApi.enabled)) return true;
+    try {
+      final stillAdmin = await const CmAuthService().isAdminOnServer();
+      if (!context.mounted) return false;
+      if (!stillAdmin) {
+        setState(() => _isAdmin = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('บัญชีนี้ไม่มีสิทธิ์ผู้ดูแลแล้ว')));
+        return false;
+      }
+      return true;
+    } catch (error) {
+      if (context.mounted) showAppError(context, error);
+      return false;
+    }
+  }
+
+  /// ทุกเมนูเป็นแท็บในหน้าแรก (แตะแล้วเนื้อหาเปลี่ยนในหน้าเดิม แถบล่างอยู่ตลอด) หน้าแรกเป็นคนสลับเนื้อหา
+  /// ทางเข้าอื่น (แจ้งเตือน ลิงก์จากหน้าอื่น) ยังเปิดหน้าเหล่านี้เป็นหน้าใหม่ได้เหมือนเดิม
   Future<void> _onBarTap(int index) async {
-    if (index == 1) {
-      await _navigateToAddAuction(context);
-    } else if (index == 2) {
-      await Navigator.push(
-        context,
-        MaterialPageRoute(builder: (context) => const ServiceProductsPage()),
-      );
-    } else if (index == 3) {
-      await Navigator.push(
-        context,
-        MaterialPageRoute(builder: (context) => const MyProductsPage()),
-      );
-    } else if (index == 4) {
-      await _navigateToChat(context);
-    } else {
-      widget.onItemTapped(index);
-    }
+    if (index == chatTab && !await _canOpenChatTab(context)) return;
+    if (!mounted) return;
+    widget.onItemTapped(index);
   }
 
   Widget _buildChatIcon() {
@@ -145,9 +158,9 @@ class _CustomBottomNavigationBarState extends State<CustomBottomNavigationBar>
             padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
             constraints: const BoxConstraints(minWidth: 18),
             decoration: BoxDecoration(
-              color: Colors.red,
+              color: context.bp.bad,
               borderRadius: BorderRadius.circular(9),
-              border: Border.all(color: Colors.white, width: 1.5),
+              border: Border.all(color: context.bp.surface, width: 1.5),
             ),
             child: Text(
               _unreadCount > 99 ? '99+' : '$_unreadCount',
@@ -166,11 +179,14 @@ class _CustomBottomNavigationBarState extends State<CustomBottomNavigationBar>
 
   @override
   Widget build(BuildContext context) {
-    final bottomInset = MediaQuery.paddingOf(context).bottom;
+    // ใช้ viewPadding (ขอบล่างของจอจริง) ให้ตรงกับที่ BottomNavigationBar ใช้ข้างใน · เดิมใช้ padding ซึ่ง Android
+    // ตั้งเป็น 0 ตอนคีย์บอร์ดขึ้นแล้วคืนค่าหลังคีย์บอร์ดปิด แถบล่างจึงขยับใต้นิ้วตอนแตะครั้งแรกหลังปิดคีย์บอร์ด
+    // (รายงานไล่ใช้แอป: แตะแถบล่างหลังปิดคีย์บอร์ดไม่ติด) ตอนนี้ตำแหน่งคงที่ไม่ว่าคีย์บอร์ดเปิดหรือปิด
+    final bottomInset = MediaQuery.viewPaddingOf(context).bottom;
     return Padding(
       padding: EdgeInsets.fromLTRB(12, 0, 12, bottomInset > 0 ? 8 : 12),
       child: Material(
-        color: Colors.white,
+        color: context.bp.surface,
         elevation: 8,
         shadowColor: Colors.black26,
         borderRadius: BorderRadius.circular(16),
@@ -180,11 +196,11 @@ class _CustomBottomNavigationBarState extends State<CustomBottomNavigationBar>
             currentIndex: widget.currentIndex,
             onTap: _onBarTap,
             type: BottomNavigationBarType.fixed,
-            backgroundColor: Colors.white,
-            selectedItemColor: context.customTheme.primaryColor,
-            unselectedItemColor: Colors.grey,
-            selectedFontSize: 10,
-            unselectedFontSize: 9,
+            backgroundColor: context.bp.surface,
+            selectedItemColor: context.bp.navOn,
+            unselectedItemColor: context.bp.faint,
+            selectedFontSize: 11,
+            unselectedFontSize: 10,
             iconSize: 22,
             elevation: 0,
             items: [
@@ -192,9 +208,11 @@ class _CustomBottomNavigationBarState extends State<CustomBottomNavigationBar>
                 icon: Icon(Icons.home),
                 label: 'หน้าแรก',
               ),
+              // ชื่อสั้นให้พอดี 6 ช่อง (เดิม "เพิ่มสินค้าประมูล" ถูกตัด · รายงานไล่ใช้แอปข้อ 12) ชื่อเต็มอยู่ใน tooltip
               const BottomNavigationBarItem(
                 icon: Icon(Icons.add_business),
-                label: 'เพิ่มสินค้าประมูล',
+                label: 'ลงขาย',
+                tooltip: 'เพิ่มสินค้าประมูล',
               ),
               const BottomNavigationBarItem(
                 icon: Icon(Icons.handyman_outlined),
@@ -202,11 +220,13 @@ class _CustomBottomNavigationBarState extends State<CustomBottomNavigationBar>
               ),
               const BottomNavigationBarItem(
                 icon: Icon(Icons.inventory_2),
-                label: 'สินค้าของฉัน',
+                label: 'ของฉัน',
+                tooltip: 'สินค้าของฉัน',
               ),
               BottomNavigationBarItem(
                 icon: _buildChatIcon(),
-                label: _isAdmin ? 'Admin' : 'แชทกับเจ้าหน้าที่',
+                label: _isAdmin ? 'แอดมิน' : 'แชท',
+                tooltip: _isAdmin ? 'แดชบอร์ดแอดมิน' : 'แชทกับเจ้าหน้าที่',
               ),
               const BottomNavigationBarItem(
                 icon: Icon(Icons.settings),

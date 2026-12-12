@@ -1,138 +1,102 @@
+import 'package:e_auction/core/cm_api.dart';
+import 'package:e_auction/services/auction_cm.dart';
 import 'dart:convert';
-import 'dart:io';
-import 'package:http/http.dart' as http;
-import 'package:http/io_client.dart';
+import 'package:e_auction/core/api_client.dart';
+import 'package:e_auction/core/app_error.dart';
+import 'package:e_auction/core/app_log.dart';
 import 'package:e_auction/views/config/config_prod.dart';
+import 'package:e_auction/core/app_url.dart';
+import 'package:e_auction/core/server_clock.dart';
+import 'package:e_auction/utils/time_calculator.dart';
+import 'package:e_auction/models/bid_record.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
+/// ประวัติ สถิติ และอันดับการประมูลของผู้ใช้ (ตัวนำร่องของ lib/core ขั้น 0)
+/// เรียกเซิร์ฟเวอร์ผ่าน [ApiClient] เท่านั้น เมื่อมีปัญหาจะโยน [AppError]
 class UserBidHistoryService {
-  static String get baseUrl {
-    final url = '${Config.apiUrlAuction}/${Config.erpCloudmate}/modules/sales/controllers/list_quotation_type_auction_price_controller.php';
-    if (Platform.isAndroid) {
-      return url.replaceFirst('https://', 'http://');
-    }
-    return url;
-  }
+  static String get baseUrl =>
+      '${Config.apiUrlAuction}/${Config.erpCloudmate}/modules/sales/controllers/list_quotation_type_auction_price_controller.php';
 
-  static http.Client _getHttpClient() {
-    if (Platform.isAndroid) {
-      final client = HttpClient();
-      client.badCertificateCallback = (X509Certificate cert, String host, int port) {
-        return true; // ยอมรับ certificate ทั้งหมด
-      };
-      return IOClient(client);
-    } else {
-      return http.Client();
-    }
-  }
-  
+  /// test เปลี่ยนเป็นตัวปลอมได้
+  static ApiClient get _api => ApiClient.instance;
+
+  /// อันดับของฉันต่อประมูล (id → rank) จาก /me/bids ล่าสุด (ทาง cm-api)
+  static final Map<String, String> _cmRanks = {};
+
   // ดึงประวัติการประมูลของผู้ใช้
+  // เซิร์ฟเวอร์ส่งมาได้ทั้ง List ของ bid หรือ Map ที่มี status/data
+  // จึงแปลงให้เป็นรูป {status, data: {bid_history}} แบบเดียวกันเสมอ
   static Future<Map<String, dynamic>> getUserBidHistory(String bidderId) async {
-    try {
-      print('🔍 DEBUG: UserBidHistoryService.getUserBidHistory called with bidderId: $bidderId');
-      print('🔍 DEBUG: API URL: $baseUrl?action=user_bid_history&bidder_id=$bidderId');
-      
-      final client = _getHttpClient();
-      final response = await client.get(
-        Uri.parse('$baseUrl?action=user_bid_history&bidder_id=$bidderId'),
-      );
-
-      print('🔍 DEBUG: Response status code: ${response.statusCode}');
-      print('🔍 DEBUG: Response body: ${response.body}');
-
-      if (response.statusCode == 200) {
-        final data = jsonDecode(response.body);
-        print('🔍 DEBUG: Parsed data type: ${data.runtimeType}');
-        print('🔍 DEBUG: Parsed data: $data');
-
-        
-        // Handle case where API returns List instead of Map
-        if (data is List) {
-          print('🔍 DEBUG: UserBidHistoryService - Data is List, length: ${data.length}');
-          if (data.isNotEmpty) {
-            print('🔍 DEBUG: UserBidHistoryService - First item: ${data.first}');
-          }
-          return {
-            'status': 'success',
-            'data': {
-              'bid_history': data,
-            },
-          };
-        } else if (data is Map<String, dynamic>) {
-          print('🔍 DEBUG: UserBidHistoryService - Data is Map: $data');
-          return data;
-        } else {
-          print('🔍 DEBUG: UserBidHistoryService - Data is neither List nor Map, returning empty');
-          return {
-            'status': 'success',
-            'data': {
-              'bid_history': [],
-            },
-          };
-        }
-      } else {
-        print('❌ DEBUG: UserBidHistoryService - HTTP error: ${response.statusCode}');
-        throw Exception(
-            'Failed to get user bid history: ${response.statusCode}');
-      }
-    } catch (e) {
-      print('❌ DEBUG: UserBidHistoryService - Exception: $e');
-      throw Exception('Error getting user bid history: $e');
+    // ทาง cm-api: ของฉันจาก token (ไม่ส่ง bidder_id · คนอื่นขอประวัติของเราไม่ได้)
+    if (CmApi.enabled) {
+      final rows = await AuctionCm.myBids();
+      // จำอันดับไว้ให้การ์ด "กำลังประมูล" อ่านต่อโดยไม่ต้องถามเซิร์ฟเวอร์ทีละประมูล
+      _cmRanks
+        ..clear()
+        ..addAll({
+          for (final r in rows)
+            if (r['rank'] != null) '${r['quotation_more_information_id']}': '${r['rank']}',
+        });
+      return {
+        'status': 'success',
+        'data': {'bid_history': rows},
+      };
     }
+    final data = await _api.getJson(baseUrl,
+        query: {'action': 'user_bid_history', 'bidder_id': bidderId});
+
+    if (data is List) {
+      AppLog.d('ประวัติการประมูล ${data.length} รายการ');
+      return {
+        'status': 'success',
+        'data': {'bid_history': data},
+      };
+    }
+    if (data is Map<String, dynamic>) return data;
+    return {
+      'status': 'success',
+      'data': {'bid_history': []},
+    };
   }
 
   // ดึงสถิติการประมูลของผู้ใช้
   static Future<Map<String, dynamic>> getUserBidStats(String bidderId) async {
-    try {
-      final client = _getHttpClient();
-      final response = await client.get(
-        Uri.parse('$baseUrl?action=user_bid_stats&bidder_id=$bidderId'),
-      );
-
-      if (response.statusCode == 200) {
-        final data = jsonDecode(response.body);
-
-        return data;
-      } else {
-        throw Exception('Failed to get user bid stats: ${response.statusCode}');
-      }
-    } catch (e) {
-      throw Exception('Error getting user bid stats: $e');
-    }
+    final data = await _api.getJson(baseUrl,
+        query: {'action': 'user_bid_stats', 'bidder_id': bidderId});
+    if (data is Map<String, dynamic>) return data;
+    throw AppError(AppErrorKind.badResponse, cause: data);
   }
 
   /// ดึงข้อมูล user bid ranking สำหรับ auction เฉพาะรายการ
+  /// ดึงไม่ได้คืนรายการว่าง (หน้าจอใช้แสดงอันดับเสริม ไม่ควรทำให้หน้าพัง)
   static Future<List<dynamic>> getUserBidRanking(String auctionId) async {
+    // ทาง cm-api: อันดับมากับ /me/bids แล้ว (ช่อง my.rank) ไม่เรียก user_bid_ranking ของ ERP เดิม
+    if (CmApi.enabled) {
+      final rank = _cmRanks[auctionId];
+      if (rank == null) return [];
+      final prefs = await SharedPreferences.getInstance();
+      return [
+        {'bidder_id': prefs.getString('id') ?? '', 'rank': rank},
+      ];
+    }
     try {
-      final url =
-          '${Config.apiUrlAuction}/${Config.erpCloudmate}/modules/sales/controllers/list_quotation_type_auction_price_controller.php?id=$auctionId&action=user_bid_ranking';
-
-      final client = _getHttpClient();
-      final response = await client.get(Uri.parse(url));
-
-      if (response.statusCode == 200) {
-        final data = jsonDecode(response.body);
-        if (data is List) {
-          return data;
-        } else {
-          return [];
-        }
-      } else {
-        return [];
-      }
-    } catch (e) {
+      final data = await _api.getJson(baseUrl,
+          query: {'id': auctionId, 'action': 'user_bid_ranking'});
+      return data is List ? data : [];
+    } on AppError catch (error) {
+      AppLog.w('ดึงอันดับการประมูลไม่ได้: ${error.kind.name}');
       return [];
     }
   }
 
+  /// ประวัติดิบ → BidRecord (T5)
+  static List<BidRecord> toBidRecords(List<dynamic> bidHistory) =>
+      convertBidHistoryToAppFormat(bidHistory).map(BidRecord.fromApp).toList();
+
   // แปลงข้อมูล bid history เป็นรูปแบบที่ใช้ในแอป
   static List<Map<String, dynamic>> convertBidHistoryToAppFormat(
       List<dynamic> bidHistory) {
-    print('🔍 DEBUG: convertBidHistoryToAppFormat called with ${bidHistory.length} items');
-    print('🔍 DEBUG: First bid item: ${bidHistory.isNotEmpty ? bidHistory.first : "No items"}');
-    
     return bidHistory.map((bid) {
-      print('🔍 DEBUG: Processing bid: $bid');
-      // Debug: แสดงข้อมูลที่ได้จาก API
 
       // แปลง quotation_image จาก JSON string เป็น List
       List<String> images = [];
@@ -144,14 +108,12 @@ class UserBidHistoryService {
           final imageData = jsonDecode(bid['quotation_image']);
           if (imageData is List && imageData.isNotEmpty) {
             images = imageData.cast<String>();
-            if (images.isNotEmpty && images.first.isNotEmpty) {
+            if (images.isNotEmpty && images.first.startsWith('http')) {
+              imageUrl = AppUrl.secure(images.first); // cm-api ส่ง URL เต็ม
+            } else if (images.isNotEmpty && images.first.isNotEmpty) {
               // สร้าง URL รูปภาพ
               final baseImageUrl = 'https://cm-mecustomers.com/${Config.erpCloudmate}/modules/sales/uploads/quotation/${images.first}';
-              if (Platform.isAndroid) {
-                imageUrl = baseImageUrl.replaceFirst('https://', 'http://');
-              } else {
-                imageUrl = baseImageUrl;
-              }
+              imageUrl = baseImageUrl;
             }
           }
         }
@@ -208,64 +170,38 @@ class UserBidHistoryService {
     }).toList();
   }
 
-  // กำหนดสถานะการประมูล
+  // กำหนดสถานะการประมูล (T13: เดิมคืน 'active' ทุกแถว)
+  // winning กำลังชนะ · outbid ถูกแซง · won ชนะ · lost ไม่ชนะ · active ลดจำนวน AS03 ที่ยังไม่ปิด
+  // cm-api ส่ง is_leading / won มาให้ · ทางเดิมเทียบราคาของฉันกับราคานำตามประเภท
   static String _determineBidStatus(Map<String, dynamic> bid) {
-    // ตรวจสอบว่าเป็น bid ล่าสุดหรือไม่
-    // ถ้าเป็น bid ล่าสุด = 'winning', ถ้าไม่ใช่ = 'outbid'
-    // ต้องเปรียบเทียบกับ bid อื่นๆ ในรายการเดียวกัน
-    return 'active'; // ค่าเริ่มต้น
-  }
+    if (bid['won'] == true) return 'won';
+    final type = (bid['quotation_type_code'] ?? '').toString().toUpperCase();
+    final end = _endDate(bid);
+    final ended = end != null && !ServerClock.now().isBefore(end);
+    if (type == 'AS03') return 'active'; // จองตามจำนวน ไม่มีการแข่งราคา
 
-  // คำนวณเวลาที่เหลือ
-  static String _calculateTimeRemaining(Map<String, dynamic> bid) {
-    // ต้องดึงข้อมูล end_date จาก API อื่น
-    return 'เหลือ 2:30:45'; // ค่าเริ่มต้น
-  }
-
-  // จัดกลุ่ม bid history ตาม quotation
-  static Map<String, List<Map<String, dynamic>>> groupBidsByQuotation(
-      List<Map<String, dynamic>> bidHistory) {
-    print('🔍 DEBUG: groupBidsByQuotation called with ${bidHistory.length} items');
-    
-    final grouped = <String, List<Map<String, dynamic>>>{};
-    
-    for (final bid in bidHistory) {
-      final quotationId = bid['quotationId'] ?? '';
-      print('🔍 DEBUG: Processing bid with quotationId: "$quotationId"');
-      
-      if (!grouped.containsKey(quotationId)) {
-        grouped[quotationId] = [];
-      }
-      grouped[quotationId]!.add(bid);
+    bool? leading = bid['is_leading'] is bool ? bid['is_leading'] as bool : null;
+    if (leading == null) {
+      final my = double.tryParse(bid['bid_amount']?.toString() ?? '');
+      final current = double.tryParse(bid['current_price']?.toString() ?? '');
+      if (my == null || current == null || my <= 0 || current <= 0) return 'active';
+      // AS02 ประมูลย้อนกลับ ต่ำสุดชนะ · อื่นๆ สูงสุดชนะ
+      leading = type == 'AS02' ? my <= current : my >= current;
     }
-    
-    print('🔍 DEBUG: Grouped result: ${grouped.keys.length} quotations');
-    print('🔍 DEBUG: Grouped keys: ${grouped.keys.toList()}');
-    
-    return grouped;
+    if (ended) return leading ? 'won' : 'lost';
+    return leading ? 'winning' : 'outbid';
   }
 
-  // หา bid สูงสุดของแต่ละ quotation
-  static Map<String, Map<String, dynamic>> getHighestBidsByQuotation(
-      List<Map<String, dynamic>> bidHistory) {
-    print('🔍 DEBUG: getHighestBidsByQuotation called with ${bidHistory.length} items');
-    
-    final grouped = groupBidsByQuotation(bidHistory);
-    print('🔍 DEBUG: Grouped by quotation: ${grouped.keys.length} quotations');
-    print('🔍 DEBUG: Grouped data: $grouped');
-    
-    final highestBids = <String, Map<String, dynamic>>{};
-    
-    grouped.forEach((quotationId, bids) {
-      print('🔍 DEBUG: Processing quotation $quotationId with ${bids.length} bids');
-      if (bids.isNotEmpty) {
-        // เรียงตาม bid_amount จากมากไปน้อย
-        bids.sort(
-            (a, b) => (b['myBid'] as double).compareTo(a['myBid'] as double));
-        highestBids[quotationId] = bids.first;
-      }
-    });
-    
-    return highestBids;
+  static DateTime? _endDate(Map<String, dynamic> bid) {
+    final raw = (bid['auction_end_date'] ?? bid['auction_end_time'] ?? '').toString();
+    return raw.isEmpty ? null : DateTime.tryParse(raw);
   }
-} 
+
+  // คำนวณเวลาที่เหลือ (เดิมใส่ 'เหลือ 2:30:45' ตายตัว)
+  static String _calculateTimeRemaining(Map<String, dynamic> bid) {
+    final end = _endDate(bid);
+    if (end == null) return 'ไม่ระบุเวลา';
+    final start = DateTime.tryParse((bid['auction_start_date'] ?? '').toString()) ?? DateTime(2000);
+    return TimeCalculator.calculateTimeRemaining(startDate: start, endDate: end, status: '');
+  }
+}

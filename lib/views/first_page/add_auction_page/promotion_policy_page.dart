@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:e_auction/theme/app_theme.dart';
+import 'package:e_auction/theme/theme_controller.dart';
+import 'package:e_auction/theme/bid_palette.dart';
 
 class PromotionPolicyPage extends StatelessWidget {
   const PromotionPolicyPage({super.key});
@@ -8,20 +9,16 @@ class PromotionPolicyPage extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text(
+        title: Text(
           'โปรโมชั่นนโยบาย',
           style: TextStyle(
             fontSize: 20,
             fontWeight: FontWeight.bold,
-            color: Colors.black,
+            color: context.bp.onHeader,
           ),
         ),
-        backgroundColor: Colors.white,
         elevation: 0,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back, color: Colors.black),
-          onPressed: () => Navigator.pop(context),
-        ),
+        leading: const BackButton(),
       ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(16),
@@ -32,43 +29,33 @@ class PromotionPolicyPage extends StatelessWidget {
             Container(
               width: double.infinity,
               padding: const EdgeInsets.all(20),
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  colors: [Colors.blue[600]!, Colors.blue[800]!],
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                ),
-                borderRadius: BorderRadius.circular(16),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.blue.withOpacity(0.3),
-                    blurRadius: 10,
-                    offset: const Offset(0, 5),
-                  ),
-                ],
+              // หัวโปรโมชันใช้สีปุ่มหลักของธีม (ไล่สีถ้าธีมมี) ตัวอักษรสีบนปุ่มหลัก
+              decoration: context.bp.buttonDecoration().copyWith(
+                borderRadius: BorderRadius.circular(context.bp.radius),
+                boxShadow: context.bp.shadow,
               ),
               child: Column(
                 children: [
                   Icon(
                     Icons.local_offer,
                     size: 60,
-                    color: Colors.white,
+                    color: context.bp.onPrimary,
                   ),
                   const SizedBox(height: 16),
-                  const Text(
+                  Text(
                     'โปรโมชั่นพิเศษ!',
                     style: TextStyle(
                       fontSize: 28,
                       fontWeight: FontWeight.bold,
-                      color: Colors.white,
+                      color: context.bp.onPrimary,
                     ),
                   ),
                   const SizedBox(height: 8),
-                  const Text(
+                  Text(
                     'ลดค่าธรรมเนียมเหลือเพียง 2%',
                     style: TextStyle(
                       fontSize: 18,
-                      color: Colors.white,
+                      color: context.bp.onPrimary,
                       fontWeight: FontWeight.w500,
                     ),
                   ),
@@ -82,12 +69,12 @@ class PromotionPolicyPage extends StatelessWidget {
             Container(
               padding: const EdgeInsets.all(20),
               decoration: BoxDecoration(
-                color: Colors.white,
+                color: context.bp.surface,
                 borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: Colors.grey[300]!),
+                border: Border.all(color: context.bp.line),
                 boxShadow: [
                   BoxShadow(
-                    color: Colors.grey.withOpacity(0.1),
+                    color: context.bp.faint.withValues(alpha: 0.1),
                     blurRadius: 10,
                     offset: const Offset(0, 2),
                   ),
@@ -100,7 +87,7 @@ class PromotionPolicyPage extends StatelessWidget {
                     children: [
                       Icon(
                         Icons.policy,
-                        color: Colors.blue[600],
+                        color: context.bp.primary,
                         size: 24,
                       ),
                       const SizedBox(width: 12),
@@ -120,28 +107,28 @@ class PromotionPolicyPage extends StatelessWidget {
                     icon: Icons.check_circle,
                     title: 'ค่าธรรมเนียมพิเศษ',
                     description: 'คิดเพียง 2% จากยอดการชนะประมูล',
-                    color: Colors.green,
+                    color: context.bp.ok,
                   ),
                   
                   _buildPolicyPoint(
                     icon: Icons.savings,
                     title: 'ประหยัดค่าใช้จ่าย',
                     description: 'ลดลงจากค่าธรรมเนียมปกติ',
-                    color: Colors.orange,
+                    color: context.bp.warn,
                   ),
                   
                   _buildPolicyPoint(
                     icon: Icons.verified,
                     title: 'ไม่มีค่าใช้จ่ายแอบแฝง',
                     description: 'ไม่มีค่าธรรมเนียมเพิ่มเติมอื่นๆ',
-                    color: Colors.blue,
+                    color: context.bp.primary,
                   ),
                   
                   _buildPolicyPoint(
                     icon: Icons.schedule,
                     title: 'มีผลทันที',
                     description: 'ใช้ได้ทันทีเมื่อสร้างประมูลใหม่',
-                    color: Colors.purple,
+                    color: context.bp.accent,
                   ),
                 ],
               ),
@@ -153,9 +140,9 @@ class PromotionPolicyPage extends StatelessWidget {
             Container(
               padding: const EdgeInsets.all(20),
               decoration: BoxDecoration(
-                color: Colors.orange[50],
+                color: context.bp.warnBg,
                 borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: Colors.orange[200]!),
+                border: Border.all(color: context.bp.warn.withValues(alpha: 0.4)),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -164,7 +151,7 @@ class PromotionPolicyPage extends StatelessWidget {
                     children: [
                       Icon(
                         Icons.how_to_reg,
-                        color: Colors.orange[700],
+                        color: context.bp.warn,
                         size: 24,
                       ),
                       const SizedBox(width: 12),
@@ -206,9 +193,9 @@ class PromotionPolicyPage extends StatelessWidget {
             Container(
               padding: const EdgeInsets.all(20),
               decoration: BoxDecoration(
-                color: Colors.green[50],
+                color: context.bp.okBg,
                 borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: Colors.green[200]!),
+                border: Border.all(color: context.bp.ok.withValues(alpha: 0.4)),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -217,7 +204,7 @@ class PromotionPolicyPage extends StatelessWidget {
                     children: [
                       Icon(
                         Icons.calculate,
-                        color: Colors.green[700],
+                        color: context.bp.ok,
                         size: 24,
                       ),
                       const SizedBox(width: 12),
@@ -235,9 +222,9 @@ class PromotionPolicyPage extends StatelessWidget {
                   Container(
                     padding: const EdgeInsets.all(16),
                     decoration: BoxDecoration(
-                      color: Colors.white,
+                      color: context.bp.surface,
                       borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: Colors.green[300]!),
+                      border: Border.all(color: context.bp.ok.withValues(alpha: 0.4)),
                     ),
                     child: Column(
                       children: [
@@ -264,7 +251,7 @@ class PromotionPolicyPage extends StatelessWidget {
                               style: TextStyle(
                                 fontWeight: FontWeight.bold,
                                 fontSize: 16,
-                                color: Colors.green[700],
+                                color: context.bp.ok,
                               ),
                             ),
                           ],
@@ -280,12 +267,12 @@ class PromotionPolicyPage extends StatelessWidget {
                                 fontSize: 16,
                               ),
                             ),
-                            const Text(
+                            Text(
                               '฿9,800',
                               style: TextStyle(
                                 fontWeight: FontWeight.bold,
                                 fontSize: 18,
-                                color: Colors.green,
+                                color: context.bp.ok,
                               ),
                             ),
                           ],
@@ -307,8 +294,8 @@ class PromotionPolicyPage extends StatelessWidget {
                   Navigator.pop(context);
                 },
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.blue[600],
-                  foregroundColor: Colors.white,
+                  backgroundColor: context.bp.primary,
+                  foregroundColor: context.bp.onPrimary,
                   padding: const EdgeInsets.symmetric(vertical: 16),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(12),
@@ -346,7 +333,7 @@ class PromotionPolicyPage extends StatelessWidget {
           Container(
             padding: const EdgeInsets.all(8),
             decoration: BoxDecoration(
-              color: color.withOpacity(0.1),
+              color: color.withValues(alpha: 0.1),
               borderRadius: BorderRadius.circular(8),
             ),
             child: Icon(
@@ -372,7 +359,7 @@ class PromotionPolicyPage extends StatelessWidget {
                   description,
                   style: TextStyle(
                     fontSize: 14,
-                    color: Colors.grey[600],
+                    color: activePalette.muted,
                   ),
                 ),
               ],
@@ -397,14 +384,14 @@ class PromotionPolicyPage extends StatelessWidget {
             width: 32,
             height: 32,
             decoration: BoxDecoration(
-              color: Colors.orange[600],
+              color: activePalette.primary,
               borderRadius: BorderRadius.circular(16),
             ),
             child: Center(
               child: Text(
                 number,
-                style: const TextStyle(
-                  color: Colors.white,
+                style: TextStyle(
+                  color: activePalette.onPrimary,
                   fontWeight: FontWeight.bold,
                   fontSize: 16,
                 ),
@@ -428,7 +415,7 @@ class PromotionPolicyPage extends StatelessWidget {
                   description,
                   style: TextStyle(
                     fontSize: 14,
-                    color: Colors.grey[600],
+                    color: activePalette.muted,
                   ),
                 ),
               ],

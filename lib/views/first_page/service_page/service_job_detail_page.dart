@@ -1,4 +1,5 @@
 import 'package:e_auction/models/service_job.dart';
+import 'package:e_auction/theme/bid_palette.dart';
 import 'package:e_auction/models/technician_profile.dart';
 import 'package:e_auction/services/service_job_store.dart';
 import 'package:e_auction/services/technician_profile_store.dart';
@@ -148,14 +149,12 @@ class _ServiceJobDetailPageState extends State<ServiceJobDetailPage> {
   Widget build(BuildContext context) {
     final budget = _job.budget;
     return Scaffold(
-      backgroundColor: Colors.grey[50],
+      backgroundColor: context.bp.bg,
       appBar: AppBar(
         title: Text(
           _job.title,
           style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
         ),
-        backgroundColor: Colors.white,
-        foregroundColor: Colors.black,
         elevation: 0,
       ),
       body: ListView(
@@ -184,13 +183,13 @@ class _ServiceJobDetailPageState extends State<ServiceJobDetailPage> {
           if (_quotes.isEmpty)
             Text(
               _isOwner ? 'ยังไม่มีช่างเสนอราคา' : 'ยังไม่ได้เสนอราคา',
-              style: TextStyle(color: Colors.grey[700]),
+              style: TextStyle(color: context.bp.muted),
             ),
           for (final quote in _quotes)
             Padding(
               padding: const EdgeInsets.only(bottom: 8),
               child: Material(
-                color: Colors.white,
+                color: context.bp.surface,
                 borderRadius: BorderRadius.circular(8),
                 child: ListTile(
                   title: Text(quote.technicianName),
@@ -220,7 +219,7 @@ class _ServiceJobDetailPageState extends State<ServiceJobDetailPage> {
               decoration: InputDecoration(
                 labelText: 'ราคาที่เสนอ (บาท)',
                 filled: true,
-                fillColor: Colors.white,
+                fillColor: context.bp.surface,
                 border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
               ),
             ),
@@ -230,7 +229,7 @@ class _ServiceJobDetailPageState extends State<ServiceJobDetailPage> {
               decoration: InputDecoration(
                 labelText: 'รายละเอียดข้อเสนอ (ไม่จำเป็น)',
                 filled: true,
-                fillColor: Colors.white,
+                fillColor: context.bp.surface,
                 border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
               ),
             ),

@@ -1,5 +1,9 @@
 import 'dart:convert';
+import 'package:e_auction/core/app_log.dart';
 import 'package:http/http.dart' as http;
+import 'package:e_auction/core/api_client.dart';
+import 'package:e_auction/core/cm_api.dart';
+import 'package:e_auction/services/thai_address_service.dart';
 
 class AuthService {
   final String baseUrl;
@@ -16,7 +20,7 @@ class AuthService {
   Future<Map<String, dynamic>?> checkPhoneNumber(String phoneNumber) async {
     final url = Uri.parse('$baseUrl/login_phone_auction/check_phone.php');
     try {
-      final response = await http.post(
+      final response = await ApiClient.instance.raw.post(
         url,
         body: jsonEncode({'phone_number': phoneNumber}),
         headers: {'Content-Type': 'application/json'},
@@ -24,18 +28,19 @@ class AuthService {
 
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body);
-        print('Response Body: ${response.body}');
+        // ไม่พิมพ์ body: check_phone ส่งรหัสผ่านของผู้ใช้มาด้วย (⚠3)
 
         if (data['success'] && data['data'] != null) {
           final status = data['data']['status'];
           if (status == "exists") {
+            // ⚠3: เซิร์ฟเวอร์เดิมส่ง password / pass / reset_key มาด้วย แอปไม่เก็บและไม่ส่งต่อ
             final userData = data['data'];
             
             // Debug: แสดงข้อมูลที่ได้รับจาก API
-            print('=== AuthService.checkPhoneNumber Debug ===');
-            print('API Role: ${userData['role']}');
-            print('API Is Admin: ${userData['is_admin']}');
-            print('API User Type: ${userData['user_type']}');
+            AppLog.d('=== AuthService.checkPhoneNumber Debug ===');
+            AppLog.d('API Role: ${userData['role']}');
+            AppLog.d('API Is Admin: ${userData['is_admin']}');
+            AppLog.d('API User Type: ${userData['user_type']}');
             
             final result = <String, String>{};
             result['id'] = _safeToString(userData['id']);
@@ -45,7 +50,6 @@ class AuthService {
                 _safeToString(userData['profile_picture']);
             result['type'] = _safeToString(userData['type']);
             result['email'] = _safeToString(userData['email']);
-            result['password'] = _safeToString(userData['password']);
             result['address'] = _safeToString(userData['address']);
             result['status'] = status;
             result['isdelete'] = _safeToString(userData['isdelete']);
@@ -71,11 +75,6 @@ class AuthService {
             result['sub_district_id'] =
                 _safeToString(userData['sub_district_id']);
             result['sub'] = _safeToString(userData['sub']);
-            result['pass'] = _safeToString(userData['pass']) != ''
-                ? _safeToString(userData['pass'])
-                : _safeToString(userData['password']);
-            result['reset_key'] = _safeToString(userData['reset_key']);
-            result['reset_key_exp'] = _safeToString(userData['reset_key_exp']);
             
             // เพิ่มข้อมูล role และ is_admin
             result['role'] = _safeToString(userData['role']);
@@ -83,12 +82,12 @@ class AuthService {
             result['user_type'] = _safeToString(userData['user_type']);
             
             // Debug: แสดงข้อมูลที่ส่งกลับไป
-            print('=== AuthService Result Debug ===');
-            print('Result Role: ${result['role']}');
-            print('Result Is Admin: ${result['is_admin']}');
-            print('Result User Type: ${result['user_type']}');
+            AppLog.d('=== AuthService Result Debug ===');
+            AppLog.d('Result Role: ${result['role']}');
+            AppLog.d('Result Is Admin: ${result['is_admin']}');
+            AppLog.d('Result User Type: ${result['user_type']}');
             
-            print('Result created successfully');
+            AppLog.d('Result created successfully');
             return result;
           } else {
             // return เฉพาะ status ให้ UI handle
@@ -99,8 +98,8 @@ class AuthService {
         throw Exception('Failed to check phone number');
       }
     } catch (e) {
-      print('Error in checkPhoneNumber: $e');
-      print('Error stack trace: ${StackTrace.current}');
+      AppLog.w('Error in checkPhoneNumber: $e');
+      AppLog.w('Error stack trace: ${StackTrace.current}');
     }
     return null;
   }
@@ -109,14 +108,14 @@ class AuthService {
   Future<Map<String, dynamic>?> sendOtp(String phoneNumber) async {
     final url = Uri.parse('$baseUrl/login_phone_auction/request_otp.php');
     try {
-      final response = await http.post(
+      final response = await ApiClient.instance.raw.post(
         url,
         body: jsonEncode({'phone_number': phoneNumber}),
         headers: {'Content-Type': 'application/json'},
       );
 
-      print('Status Code: ${response.statusCode}');
-      print('Response Body: ${response.body}');
+      AppLog.d('Status Code: ${response.statusCode}');
+      AppLog.d('Response Body: ${response.body}');
 
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body);
@@ -132,7 +131,7 @@ class AuthService {
         throw Exception('Failed to send OTP');
       }
     } catch (e) {
-      print('Error: $e');
+      AppLog.w('Error: $e');
       return null;
     }
   }
@@ -194,7 +193,7 @@ class AuthService {
         );
       }
 
-      final response = await request.send();
+      final response = await ApiClient.instance.rawUpload.send(request);
 
       if (response.statusCode == 200) {
         final responseBody = await response.stream.bytesToString();
@@ -203,7 +202,7 @@ class AuthService {
         throw Exception('Failed to save user data');
       }
     } catch (e) {
-      print('Error: $e');
+      AppLog.w('Error: $e');
       return {'success': false, 'message': e.toString()};
     }
   }
@@ -252,7 +251,7 @@ class AuthService {
       }
       if (code != null) request.fields['code'] = code;
 
-      final response = await request.send();
+      final response = await ApiClient.instance.rawUpload.send(request);
 
       if (response.statusCode == 200) {
         final responseBody = await response.stream.bytesToString();
@@ -261,7 +260,7 @@ class AuthService {
         throw Exception('Failed to delete user data');
       }
     } catch (e) {
-      print('Error: $e');
+      AppLog.w('Error: $e');
       return {'success': false, 'message': e.toString()};
     }
   }
@@ -270,7 +269,7 @@ class AuthService {
   Future<Map<String, dynamic>> verifyOtp(String phoneNumber, String pin) async {
     final url = Uri.parse('$baseUrl/login_phone_auction/verify_otp.php');
     try {
-      final response = await http.post(
+      final response = await ApiClient.instance.raw.post(
         url,
         body: jsonEncode({
           'phone_number': phoneNumber,
@@ -280,20 +279,22 @@ class AuthService {
       );
 
       final responseBody = jsonDecode(response.body);
-      print('Response Body: $responseBody');
+      AppLog.d('Response Body: $responseBody');
 
       return responseBody;
     } catch (e) {
-      print('Error: $e');
+      AppLog.w('Error: $e');
       return {'success': false, 'message': e.toString()};
     }
   }
 
   // ดึงข้อมูลที่อยู่ทั้งหมด (จังหวัด อำเภอ ตำบล)
+  // ทาง cm-api ใช้ /core/thai-addresses (เก็บในเครื่องพร้อม ETag) · ทางเดิมใช้ get_address_data.php
   Future<List<Map<String, dynamic>>> getAddressData() async {
+    if (CmApi.enabled) return ThaiAddressService.load();
     final url = Uri.parse('$baseUrl/login_phone_auction/get_address_data.php');
     try {
-      final response = await http.get(url).timeout(
+      final response = await ApiClient.instance.raw.get(url).timeout(
         const Duration(seconds: 10),
         onTimeout: () {
           throw Exception(
@@ -313,7 +314,7 @@ class AuthService {
             'HTTP ${response.statusCode} - ไม่สามารถโหลดข้อมูลที่อยู่ได้');
       }
     } catch (e) {
-      print('Error fetching address data: $e');
+      AppLog.w('Error fetching address data: $e');
       throw Exception('ไม่สามารถโหลดข้อมูลที่อยู่ได้: ${e.toString()}');
     }
   }
@@ -323,7 +324,7 @@ class AuthService {
     final url = Uri.parse(
         '$baseUrl/login_phone_auction/get_customer_data.php?customer_id=$customerId');
     try {
-      final response = await http.get(url).timeout(
+      final response = await ApiClient.instance.raw.get(url).timeout(
         const Duration(seconds: 10),
         onTimeout: () {
           throw Exception(
@@ -333,7 +334,7 @@ class AuthService {
 
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body);
-        print('Profile Response: ${response.body}');
+        AppLog.d('Profile Response: ${response.body}');
 
         if (data['success']) {
           final customerData = data['data'];
@@ -377,109 +378,8 @@ class AuthService {
             'HTTP ${response.statusCode} - ไม่สามารถดึงข้อมูลโปรไฟล์ได้');
       }
     } catch (e) {
-      print('Error fetching profile: $e');
+      AppLog.w('Error fetching profile: $e');
       throw Exception('ไม่สามารถดึงข้อมูลโปรไฟล์ได้: ${e.toString()}');
-    }
-  }
-
-  // Login with Email and Password
-  Future<Map<String, dynamic>?> loginWithEmail(String email, String password) async {
-    final url = Uri.parse('$baseUrl/login_phone_auction/check_email.php');
-    try {
-      final response = await http.post(
-        url,
-        body: jsonEncode({
-          'email': email,
-          'password': password,
-        }),
-        headers: {'Content-Type': 'application/json'},
-      );
-
-      print('Email Login Status Code: ${response.statusCode}');
-      print('Email Login Response Body: ${response.body}');
-
-      if (response.statusCode == 200) {
-        final data = jsonDecode(response.body);
-        print('Parsed Email Login Data: $data');
-
-        if (data['success'] && data['data'] != null) {
-          final status = data['data']['status'];
-          if (status == "exists") {
-            final userData = data['data'];
-            
-            // Debug: แสดงข้อมูลที่ได้รับจาก API
-            print('=== AuthService.loginWithEmail Debug ===');
-            print('API Role: ${userData['role']}');
-            print('API Is Admin: ${userData['is_admin']}');
-            print('API User Type: ${userData['user_type']}');
-            
-            final result = <String, String>{};
-            result['id'] = _safeToString(userData['id']);
-            result['phone_number'] = _safeToString(userData['phone_number']);
-            result['phone'] = _safeToString(userData['phone']) != ''
-                ? _safeToString(userData['phone'])
-                : _safeToString(userData['phone_number']);
-            result['name'] = _safeToString(userData['name']);
-            result['profile_picture'] =
-                _safeToString(userData['profile_picture']);
-            result['type'] = _safeToString(userData['type']);
-            result['email'] = _safeToString(userData['email']);
-            result['password'] = _safeToString(userData['password']);
-            result['address'] = _safeToString(userData['address']);
-            result['status'] = status;
-            result['isdelete'] = _safeToString(userData['isdelete']);
-            result['created_at'] = _safeToString(userData['created_at']);
-            result['updated_at'] = _safeToString(userData['updated_at']);
-            result['company_id'] = _safeToString(userData['company_id']);
-            result['logo'] = _safeToString(userData['logo']) != ''
-                ? _safeToString(userData['logo'])
-                : _safeToString(userData['profile_picture']);
-            result['code'] = _safeToString(userData['code']);
-            result['tax_number'] = _safeToString(userData['tax_number']);
-            result['fullname'] = _safeToString(userData['fullname']) != ''
-                ? _safeToString(userData['fullname'])
-                : _safeToString(userData['name']);
-            result['addr'] = _safeToString(userData['addr']) != ''
-                ? _safeToString(userData['addr'])
-                : _safeToString(userData['address']);
-            result['province_id'] = _safeToString(userData['province_id']);
-            result['district_id'] = _safeToString(userData['district_id']);
-            result['sub_district_id'] =
-                _safeToString(userData['sub_district_id']);
-            result['sub'] = _safeToString(userData['sub']);
-            result['pass'] = _safeToString(userData['pass']) != ''
-                ? _safeToString(userData['pass'])
-                : _safeToString(userData['password']);
-            result['reset_key'] = _safeToString(userData['reset_key']);
-            result['reset_key_exp'] = _safeToString(userData['reset_key_exp']);
-            
-            // เพิ่มข้อมูล role และ is_admin
-            result['role'] = _safeToString(userData['role']);
-            result['is_admin'] = _safeToString(userData['is_admin']);
-            result['user_type'] = _safeToString(userData['user_type']);
-            
-            // Debug: แสดงข้อมูลที่ส่งกลับไป
-            print('=== AuthService Email Login Result Debug ===');
-            print('Result Role: ${result['role']}');
-            print('Result Is Admin: ${result['is_admin']}');
-            print('Result User Type: ${result['user_type']}');
-            
-            print('Email Login Result created successfully');
-            return result;
-          } else {
-            // return เฉพาะ status ให้ UI handle
-            return {'status': status, 'message': data['message'] ?? 'Login failed'};
-          }
-        } else {
-          return {'status': 'error', 'message': data['message'] ?? 'Login failed'};
-        }
-      } else {
-        throw Exception('Failed to login with email: ${response.statusCode}');
-      }
-    } catch (e) {
-      print('Error in loginWithEmail: $e');
-      print('Error stack trace: ${StackTrace.current}');
-      return {'status': 'error', 'message': e.toString()};
     }
   }
 }

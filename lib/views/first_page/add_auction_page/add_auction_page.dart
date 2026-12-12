@@ -1,4 +1,11 @@
+import 'package:e_auction/views/first_page/add_auction_page/widget_add/delivery_section.dart';
+import 'package:e_auction/theme/bid_palette.dart';
+import 'package:e_auction/views/first_page/add_auction_page/widget_add/bulk_sale_section.dart';
+import 'package:e_auction/views/first_page/add_auction_page/widget_add/price_section.dart';
+import 'package:e_auction/views/first_page/add_auction_page/widget_add/date_section.dart';
+import 'package:e_auction/views/first_page/add_auction_page/widget_add/image_section.dart';
 import 'package:flutter/material.dart';
+import 'package:e_auction/core/app_error.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'widget_add/add_auction_widgets.dart';
 import 'widget_add/add_auction_methods.dart';
@@ -7,242 +14,31 @@ import 'promotion_policy_page.dart';
 import 'package:intl/intl.dart';
 import 'package:e_auction/services/product_status_notifier.dart';
 import 'package:e_auction/utils/format.dart';
+import 'package:e_auction/views/first_page/widgets/image_cache_size.dart';
+import 'package:e_auction/views/first_page/widgets/complete_profile_dialog.dart';
 
+part 'add_auction/relist_dialog.dart';
+part 'add_auction/relist_loader.dart';
+
+/// หน้าลงขายสินค้าประมูล
+///
+/// [embedded] = แสดงเป็นแท็บในหน้าแรก (แตะ "ลงขาย" บนแถบล่าง) แถบล่างยังอยู่ จึงไม่มีปุ่มย้อนกลับ
+/// ลงขายสำเร็จแล้วเรียก [onSubmitted] (หน้าแรกพาไปแท็บ "ของฉัน" และโหลดรายการใหม่) แทนการปิดหน้า
 class AddAuctionPage extends StatefulWidget {
-  const AddAuctionPage({super.key});
+  const AddAuctionPage({super.key, this.embedded = false, this.onSubmitted});
+
+  final bool embedded;
+  final VoidCallback? onSubmitted;
 
   @override
   State<AddAuctionPage> createState() => _AddAuctionPageState();
 }
 
-// Dialog for selecting previous auction to relist
-class _RelistAuctionDialog extends StatelessWidget {
-  final List<Map<String, dynamic>> previousAuctions;
-  final Function(Map<String, dynamic>) onSelect;
-
-  const _RelistAuctionDialog({
-    required this.previousAuctions,
-    required this.onSelect,
-  });
-
-  String _formatDate(String? dateStr) {
-    if (dateStr == null || dateStr.isEmpty) return '-';
-    try {
-      final date = DateTime.parse(dateStr);
-      return DateFormat('dd/MM/yyyy').format(date);
-    } catch (e) {
-      return dateStr;
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Dialog(
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: Container(
-        width: double.maxFinite,
-        constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.8),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            // Header
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: Colors.green[600],
-                borderRadius: BorderRadius.only(
-                  topLeft: Radius.circular(16),
-                  topRight: Radius.circular(16),
-                ),
-              ),
-              child: Row(
-                children: [
-                  Icon(Icons.repeat, color: Colors.white, size: 24),
-                  SizedBox(width: 12),
-                  Expanded(
-                    child: Text(
-                      'เลือกสินค้าเก่ามาลงซ้ำ',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 18,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ),
-                  IconButton(
-                    icon: Icon(Icons.close, color: Colors.white),
-                    onPressed: () => Navigator.of(context).pop(),
-                  ),
-                ],
-              ),
-            ),
-            // Content
-            Flexible(
-              child: previousAuctions.isEmpty
-                  ? Padding(
-                      padding: const EdgeInsets.all(32),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.inbox, size: 64, color: Colors.grey[400]),
-                          SizedBox(height: 16),
-                          Text(
-                            'ไม่มีสินค้าเก่า',
-                            style: TextStyle(
-                              fontSize: 16,
-                              color: Colors.grey[600],
-                            ),
-                          ),
-                        ],
-                      ),
-                    )
-                  : ListView.builder(
-                      shrinkWrap: true,
-                      itemCount: previousAuctions.length,
-                      padding: EdgeInsets.all(8),
-                      itemBuilder: (context, index) {
-                        final auction = previousAuctions[index];
-                        
-                        // Build image URL from image data
-                        String? displayImageUrl;
-                        final imageData = auction['image_url']?.toString() ?? '';
-                        if (imageData.isNotEmpty) {
-                          final imageUrls = AddAuctionMethods.parseImageUrls(imageData);
-                          if (imageUrls.isNotEmpty) {
-                            displayImageUrl = AddAuctionMethods.buildImageUrl(imageUrls.first);
-                          } else {
-                            displayImageUrl = AddAuctionMethods.buildImageUrl(imageData);
-                          }
-                        }
-                        
-                        return Card(
-                          margin: EdgeInsets.symmetric(vertical: 4, horizontal: 8),
-                          elevation: 2,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: InkWell(
-                            onTap: () => onSelect(auction),
-                            borderRadius: BorderRadius.circular(12),
-                            child: Padding(
-                              padding: const EdgeInsets.all(12),
-                              child: Row(
-                                children: [
-                                  // Image or placeholder
-                                  Container(
-                                    width: 60,
-                                    height: 60,
-                                    decoration: BoxDecoration(
-                                      color: Colors.grey[200],
-                                      borderRadius: BorderRadius.circular(8),
-                                    ),
-                                    child: displayImageUrl != null && displayImageUrl.isNotEmpty
-                                        ? ClipRRect(
-                                            borderRadius: BorderRadius.circular(8),
-                                            child: CachedNetworkImage(
-                                              imageUrl: displayImageUrl,
-                                              fit: BoxFit.cover,
-                                              placeholder: (context, url) => Center(
-                                                child: SizedBox(
-                                                  width: 24,
-                                                  height: 24,
-                                                  child: CircularProgressIndicator(strokeWidth: 2),
-                                                ),
-                                              ),
-                                              errorWidget: (context, url, error) => Icon(Icons.image, color: Colors.grey[400]),
-                                              fadeInDuration: const Duration(milliseconds: 200),
-                                            ),
-                                          )
-                                        : Icon(Icons.image, color: Colors.grey[400]),
-                                  ),
-                                  SizedBox(width: 12),
-                                  // Details
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          auction['product_name'] ?? 'ไม่มีชื่อสินค้า',
-                                          style: TextStyle(
-                                            fontSize: 16,
-                                            fontWeight: FontWeight.bold,
-                                          ),
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                        ),
-                                        SizedBox(height: 4),
-                                        Row(
-                                          children: [
-                                            Icon(Icons.attach_money, size: 14, color: Colors.grey[600]),
-                                            SizedBox(width: 4),
-                                            Text(
-                                              Format.formatCurrency(
-                                                double.tryParse(auction['starting_price'] ?? '0') ?? 0,
-                                              ),
-                                              style: TextStyle(
-                                                fontSize: 14,
-                                                color: Colors.grey[700],
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                        SizedBox(height: 4),
-                                        Row(
-                                          children: [
-                                            Icon(Icons.calendar_today, size: 14, color: Colors.grey[600]),
-                                            SizedBox(width: 4),
-                                            Text(
-                                              'สิ้นสุด: ${_formatDate(auction['end_date'])}',
-                                              style: TextStyle(
-                                                fontSize: 12,
-                                                color: Colors.grey[600],
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                  Icon(Icons.chevron_right, color: Colors.grey[400]),
-                                ],
-                              ),
-                            ),
-                          ),
-                        );
-                      },
-                    ),
-            ),
-            // Footer
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: Colors.grey[50],
-                borderRadius: BorderRadius.only(
-                  bottomLeft: Radius.circular(16),
-                  bottomRight: Radius.circular(16),
-                ),
-              ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  TextButton(
-                    onPressed: () => Navigator.of(context).pop(),
-                    child: Text('ยกเลิก'),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
 class _AddAuctionPageState extends State<AddAuctionPage> {
   late AddAuctionState _state;
+
+  /// ให้ส่วนที่แยกไป part file (extension) สั่งวาดใหม่ได้ (setState ใช้ได้เฉพาะในคลาส)
+  void _update(VoidCallback fn) => setState(fn);
 
   @override
   void initState() {
@@ -250,420 +46,6 @@ class _AddAuctionPageState extends State<AddAuctionPage> {
     _state = AddAuctionState();
     _state.initializeDefaults();
     _loadQuotationTypes();
-  }
-
-  Future<void> _showRelistDialog() async {
-    try {
-      // Show loading
-      showDialog(
-        context: context,
-        barrierDismissible: false,
-        builder: (context) => Center(
-          child: CircularProgressIndicator(),
-        ),
-      );
-
-      // Load previous auctions
-      final previousAuctions = await AddAuctionMethods.getUserPreviousAuctions();
-      
-      // Close loading
-      Navigator.of(context).pop();
-
-      if (previousAuctions.isEmpty) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('คุณยังไม่มีสินค้าที่เคยลงไปแล้ว'),
-            backgroundColor: Colors.orange,
-          ),
-        );
-        return;
-      }
-
-      // Show selection dialog
-      showDialog(
-        context: context,
-        builder: (context) => _RelistAuctionDialog(
-          previousAuctions: previousAuctions,
-          onSelect: (auction) {
-            _loadPreviousAuctionData(auction);
-            Navigator.of(context).pop();
-          },
-        ),
-      );
-    } catch (e) {
-      // Close loading if still open
-      if (Navigator.canPop(context)) {
-        Navigator.of(context).pop();
-      }
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('เกิดข้อผิดพลาด: $e'),
-          backgroundColor: Colors.red,
-        ),
-      );
-    }
-  }
-
-  Future<void> _loadPreviousAuctionData(Map<String, dynamic> auction) async {
-    // Set flag to indicate relisting
-    _state.isRelistingFromPrevious = true;
-    
-    // Load ALL data from previous auction EXCEPT dates
-    _state.productNameController.text = auction['product_name'] ?? '';
-    _state.descriptionController.text = auction['description'] ?? '';
-    _state.notesController.text = auction['notes'] ?? '';
-    _state.startingPriceController.text = auction['starting_price'] ?? '0';
-    _state.minIncrementController.text = auction['min_increment'] ?? '0';
-    
-    // DO NOT load dates - user must select new dates
-    _state.startDate = null;
-    _state.endDate = null;
-
-    // Set quotation type
-    if (auction['purchase_order_type_id'] != null) {
-      _state.updateSelectedQuotationType(
-        auction['purchase_order_type_id'],
-        auction['quotation_type_name'],
-        auction['quotation_type_code'],
-      );
-    }
-
-    // Set quantity if available
-    if (auction['quantity'] != null) {
-      _state.quantityController.text = auction['quantity'];
-    }
-
-    // Load images from previous auction
-    _state.clearSelectedImages();
-    final imageUrl = auction['image_url']?.toString() ?? '';
-    
-    if (imageUrl.isNotEmpty) {
-      // Show loading dialog
-      showDialog(
-        context: context,
-        barrierDismissible: false,
-        builder: (context) => Center(
-          child: CircularProgressIndicator(),
-        ),
-      );
-
-      try {
-        // Parse image URLs
-        List<String> imageUrls = AddAuctionMethods.parseImageUrls(imageUrl);
-        
-        if (imageUrls.isEmpty) {
-          // Try to build URL from single image name
-          final builtUrl = AddAuctionMethods.buildImageUrl(imageUrl);
-          if (builtUrl.isNotEmpty) {
-            imageUrls = [builtUrl];
-          }
-        } else {
-          // Build full URLs for each image name
-          imageUrls = imageUrls.map((img) {
-            final builtUrl = AddAuctionMethods.buildImageUrl(img);
-            return builtUrl.isNotEmpty ? builtUrl : img;
-          }).where((url) => url.isNotEmpty).toList();
-        }
-
-        // Download images (limit to 5 images)
-        int downloadedCount = 0;
-        for (final url in imageUrls) {
-          if (downloadedCount >= 5) break;
-          
-          final file = await AddAuctionMethods.downloadImageFromUrl(url);
-          if (file != null) {
-            _state.addSelectedImage(file);
-            downloadedCount++;
-          }
-        }
-
-        // Close loading dialog
-        if (Navigator.canPop(context)) {
-          Navigator.of(context).pop();
-        }
-
-        setState(() {});
-
-        // Show success dialog
-        showDialog(
-          context: context,
-          builder: (context) => AlertDialog(
-            title: Row(
-              children: [
-                Icon(Icons.check_circle, color: Colors.green, size: 24),
-                SizedBox(width: 8),
-                Text('โหลดข้อมูลสินค้าเก่าแล้ว'),
-              ],
-            ),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Container(
-                  padding: EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: Colors.green[50],
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: Colors.green[200]!),
-                  ),
-                  child: Row(
-                    children: [
-                      Icon(Icons.check_circle, size: 16, color: Colors.green[700]),
-                      SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          'โหลดข้อมูลสินค้าเก่าทั้งหมดแล้ว (รวมรูปภาพ ${downloadedCount} รูป)',
-                          style: TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.bold,
-                            color: Colors.green[900],
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                SizedBox(height: 16),
-                Text(
-                  'กรุณาเลือก:',
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                SizedBox(height: 12),
-                Row(
-                  children: [
-                    Icon(Icons.calendar_today, size: 16, color: Colors.blue),
-                    SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        'วันที่เริ่มต้นและสิ้นสุด (จำเป็น)',
-                        style: TextStyle(
-                          fontSize: 14,
-                          color: Colors.grey[700],
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-            actions: [
-              ElevatedButton(
-                onPressed: () => Navigator.of(context).pop(),
-                child: Text('เข้าใจแล้ว'),
-              ),
-            ],
-          ),
-        );
-      } catch (e) {
-        // Close loading dialog if still open
-        if (Navigator.canPop(context)) {
-          Navigator.of(context).pop();
-        }
-        
-        setState(() {});
-
-        // Show dialog with warning about images
-        showDialog(
-          context: context,
-          builder: (context) => AlertDialog(
-            title: Row(
-              children: [
-                Icon(Icons.info_outline, color: Colors.blue, size: 24),
-                SizedBox(width: 8),
-                Text('โหลดข้อมูลสินค้าเก่าแล้ว'),
-              ],
-            ),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Container(
-                  padding: EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: Colors.green[50],
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: Colors.green[200]!),
-                  ),
-                  child: Row(
-                    children: [
-                      Icon(Icons.check_circle, size: 16, color: Colors.green[700]),
-                      SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          'โหลดข้อมูลสินค้าเก่าทั้งหมดแล้ว',
-                          style: TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.bold,
-                            color: Colors.green[900],
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                SizedBox(height: 16),
-                Text(
-                  'กรุณาเลือก:',
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                SizedBox(height: 12),
-                Row(
-                  children: [
-                    Icon(Icons.calendar_today, size: 16, color: Colors.blue),
-                    SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        'วันที่เริ่มต้นและสิ้นสุด (จำเป็น)',
-                        style: TextStyle(
-                          fontSize: 14,
-                          color: Colors.grey[700],
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                SizedBox(height: 12),
-                Container(
-                  padding: EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: Colors.orange[50],
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: Colors.orange[200]!),
-                  ),
-                  child: Row(
-                    children: [
-                      Icon(Icons.warning_amber_rounded, size: 16, color: Colors.orange[700]),
-                      SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          'ไม่สามารถโหลดรูปภาพได้ กรุณาเลือกรูปภาพใหม่',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: Colors.orange[900],
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-            actions: [
-              ElevatedButton(
-                onPressed: () => Navigator.of(context).pop(),
-                child: Text('เข้าใจแล้ว'),
-              ),
-            ],
-          ),
-        );
-      }
-    } else {
-      setState(() {});
-
-      // Show dialog without image info
-      showDialog(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: Row(
-            children: [
-              Icon(Icons.info_outline, color: Colors.blue, size: 24),
-              SizedBox(width: 8),
-              Text('โหลดข้อมูลสินค้าเก่าแล้ว'),
-            ],
-          ),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Container(
-                padding: EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: Colors.green[50],
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: Colors.green[200]!),
-                ),
-                child: Row(
-                  children: [
-                    Icon(Icons.check_circle, size: 16, color: Colors.green[700]),
-                    SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        'โหลดข้อมูลสินค้าเก่าทั้งหมดแล้ว',
-                        style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.bold,
-                          color: Colors.green[900],
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              SizedBox(height: 16),
-              Text(
-                'กรุณาเลือก:',
-                style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              SizedBox(height: 12),
-              Row(
-                children: [
-                  Icon(Icons.calendar_today, size: 16, color: Colors.blue),
-                  SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      'วันที่เริ่มต้นและสิ้นสุด (จำเป็น)',
-                      style: TextStyle(
-                        fontSize: 14,
-                        color: Colors.grey[700],
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              SizedBox(height: 12),
-              Container(
-                padding: EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: Colors.orange[50],
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: Colors.orange[200]!),
-                ),
-                child: Row(
-                  children: [
-                    Icon(Icons.warning_amber_rounded, size: 16, color: Colors.orange[700]),
-                    SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        'กรุณาเลือกรูปภาพสินค้า',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: Colors.orange[900],
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          actions: [
-            ElevatedButton(
-              onPressed: () => Navigator.of(context).pop(),
-              child: Text('เข้าใจแล้ว'),
-            ),
-          ],
-        ),
-      );
-    }
   }
 
   @override
@@ -680,30 +62,32 @@ class _AddAuctionPageState extends State<AddAuctionPage> {
       final types = await AddAuctionMethods.loadQuotationTypes();
       _state.updateQuotationTypes(types);
     } catch (e) {
+      if (!mounted) return;
       // Handle error
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('เกิดข้อผิดพลาดในการโหลดประเภทสินค้า: $e'),
-          backgroundColor: Colors.red,
+          content: Text('เกิดข้อผิดพลาดในการโหลดประเภทสินค้า: ${AppError.from(e).message}'),
+          backgroundColor: context.bp.bad,
         ),
       );
     } finally {
       _state.updateLoadingQuotationTypes(false);
-      setState(() {});
+      if (mounted) setState(() {});
     }
   }
 
   Future<void> _pickImage() async {
     if (_state.selectedImages.length >= 5) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('เพิ่มรูปภาพได้สูงสุด 5 รูป'),
-          backgroundColor: Colors.orange,
+        SnackBar(
+          content: const Text('เพิ่มรูปภาพได้สูงสุด 5 รูป'),
+          backgroundColor: context.bp.warn,
         ),
       );
       return;
     }
     final image = await AddAuctionMethods.pickImage();
+    if (!mounted) return;
     if (image != null) {
       _state.addSelectedImage(image);
       setState(() {});
@@ -713,14 +97,15 @@ class _AddAuctionPageState extends State<AddAuctionPage> {
   Future<void> _takePhoto() async {
     if (_state.selectedImages.length >= 5) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('เพิ่มรูปภาพได้สูงสุด 5 รูป'),
-          backgroundColor: Colors.orange,
+        SnackBar(
+          content: const Text('เพิ่มรูปภาพได้สูงสุด 5 รูป'),
+          backgroundColor: context.bp.warn,
         ),
       );
       return;
     }
     final image = await AddAuctionMethods.takePhoto();
+    if (!mounted) return;
     if (image != null) {
       _state.addSelectedImage(image);
       setState(() {});
@@ -734,6 +119,7 @@ class _AddAuctionPageState extends State<AddAuctionPage> {
 
   Future<void> _selectDate(BuildContext context, bool isStartDate) async {
     final date = await AddAuctionMethods.selectDate(context, isStartDate);
+    if (!mounted) return;
     if (date != null) {
       if (isStartDate) {
         _state.updateStartDate(date);
@@ -800,8 +186,8 @@ class _AddAuctionPageState extends State<AddAuctionPage> {
                       icon: Icon(Icons.photo_library),
                       label: Text('เลือกรูปจากแกลเลอรี่'),
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.blue,
-                        foregroundColor: Colors.white,
+                        backgroundColor: context.bp.primary,
+                        foregroundColor: context.bp.onPrimary,
                         padding: EdgeInsets.symmetric(vertical: 12),
                       ),
                     ),
@@ -816,8 +202,8 @@ class _AddAuctionPageState extends State<AddAuctionPage> {
                       icon: Icon(Icons.camera_alt),
                       label: Text('ถ่ายรูปใหม่'),
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.green,
-                        foregroundColor: Colors.white,
+                        backgroundColor: context.bp.ok,
+                        foregroundColor: context.bp.isDark ? context.bp.bg : context.bp.surface,
                         padding: EdgeInsets.symmetric(vertical: 12),
                       ),
                     ),
@@ -844,10 +230,9 @@ class _AddAuctionPageState extends State<AddAuctionPage> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text('กรุณาเลือกรูปภาพสินค้าอย่างน้อย 1 รูปก่อนเพิ่มประมูล'),
-          backgroundColor: Colors.red,
+          backgroundColor: context.bp.bad,
           action: SnackBarAction(
             label: 'เลือกรูป',
-            textColor: Colors.white,
             onPressed: () {
               _showImageSelectionDialog();
             },
@@ -871,6 +256,7 @@ class _AddAuctionPageState extends State<AddAuctionPage> {
     }
 
     final confirmed = await AddAuctionMethods.showConfirmationDialog(context);
+    if (!mounted) return;
     if (!confirmed) {
       return;
     }
@@ -888,18 +274,57 @@ class _AddAuctionPageState extends State<AddAuctionPage> {
       if (result['status'] == 'success') {
         // ให้ตัวเฝ้าดูรู้จักสินค้าใหม่ทันที จะได้แจ้งเตือนเมื่อ admin พิจารณาเสร็จ
         await ProductStatusNotifier.discoverPendingProducts(force: true);
+        if (!mounted) return;
 
-        AddAuctionMethods.showSuccessDialog(context);
+        AddAuctionMethods.showSuccessDialog(context, onDone: widget.onSubmitted);
         _state.resetForm();
       } else {
+        if (!mounted) return;
         AddAuctionMethods.showErrorDialog(
             context, result['message'] ?? 'เกิดข้อผิดพลาด');
       }
+    } on AppError catch (e) {
+      if (!mounted) return;
+      // ทาง cm-api: ยังไม่มีชื่อ (403 PROFILE_INCOMPLETE) → กรอกชื่อแล้วส่งใหม่อีกครั้ง
+      if (e.code == 'PROFILE_INCOMPLETE') {
+        _state.updateSubmittingState(false);
+        setState(() {});
+        if (await showCompleteProfileDialog(context, action: 'ลงขาย') && mounted) {
+          await _submitAgainAfterProfile();
+        }
+        return;
+      }
+      AddAuctionMethods.showErrorDialog(context, 'เกิดข้อผิดพลาด: ${e.message}');
     } catch (e) {
-      AddAuctionMethods.showErrorDialog(context, 'เกิดข้อผิดพลาด: $e');
+      if (!mounted) return;
+      AddAuctionMethods.showErrorDialog(context, 'เกิดข้อผิดพลาด: ${AppError.from(e).message}');
     } finally {
       _state.updateSubmittingState(false);
-      setState(() {});
+      if (mounted) setState(() {});
+    }
+  }
+
+  /// ส่งสินค้าเดิมอีกครั้งหลังกรอกชื่อ (ไม่ถามยืนยันซ้ำ)
+  Future<void> _submitAgainAfterProfile() async {
+    _state.updateSubmittingState(true);
+    setState(() {});
+    try {
+      final result = await AddAuctionMethods.saveAuction(
+        auctionData: await _state.getFormattedAuctionData(),
+        imageFiles: _state.selectedImages,
+      );
+      if (!mounted) return;
+      if (result['status'] == 'success') {
+        AddAuctionMethods.showSuccessDialog(context, onDone: widget.onSubmitted);
+        _state.resetForm();
+      } else {
+        AddAuctionMethods.showErrorDialog(context, result['message'] ?? 'เกิดข้อผิดพลาด');
+      }
+    } catch (e) {
+      if (mounted) AddAuctionMethods.showErrorDialog(context, 'เกิดข้อผิดพลาด: ${AppError.from(e).message}');
+    } finally {
+      _state.updateSubmittingState(false);
+      if (mounted) setState(() {});
     }
   }
 
@@ -908,25 +333,18 @@ class _AddAuctionPageState extends State<AddAuctionPage> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('เพิ่มประมูล'),
-        backgroundColor: Colors.white,
-        foregroundColor: Colors.black,
         elevation: 0,
+        automaticallyImplyLeading: !widget.embedded,
         actions: [
-          IconButton(
-            onPressed: _showRelistDialog,
-            icon: Container(
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                color: Colors.green[100],
-                borderRadius: BorderRadius.circular(20),
-              ),
-              child: Icon(
-                Icons.repeat,
-                color: Colors.green[700],
-                size: 20,
-              ),
+          // ปุ่มมีป้ายบอก (เดิมเป็นไอคอนเขียวไม่มีชื่อ ผู้ใช้ไม่รู้ว่ากดแล้วได้อะไร)
+          Tooltip(
+            message: 'ลงซ้ำจากสินค้าเก่า',
+            child: TextButton.icon(
+              onPressed: _showRelistDialog,
+              style: TextButton.styleFrom(foregroundColor: context.bp.onHeader),
+              icon: const Icon(Icons.repeat, size: 20),
+              label: const Text('ลงซ้ำ'),
             ),
-            tooltip: 'ลงซ้ำจากสินค้าเก่า',
           ),
         ],
       ),
@@ -950,7 +368,7 @@ class _AddAuctionPageState extends State<AddAuctionPage> {
               //       ),
               //     ),
               //     style: ElevatedButton.styleFrom(
-              //       backgroundColor: Colors.green[600],
+              //       backgroundColor: context.bp.ok,
               //       padding: const EdgeInsets.symmetric(vertical: 16),
               //       shape: RoundedRectangleBorder(
               //         borderRadius: BorderRadius.circular(12),
@@ -960,30 +378,20 @@ class _AddAuctionPageState extends State<AddAuctionPage> {
               //   ),
               // ),
 
-              // Promotion Banner
+              // Promotion Banner (พื้นอ่อนสีเตือนของธีม ตัวอักษรสีข้อความ อ่านออกทุกธีม)
               Container(
                 margin: const EdgeInsets.all(16),
                 padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: [Colors.orange[400]!, Colors.orange[600]!],
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                  ),
-                  borderRadius: BorderRadius.circular(12),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.orange.withOpacity(0.3),
-                      blurRadius: 8,
-                      offset: const Offset(0, 4),
-                    ),
-                  ],
+                  color: context.bp.warnBg,
+                  borderRadius: BorderRadius.circular(context.bp.radius),
+                  border: Border.all(color: context.bp.warn.withValues(alpha: 0.4)),
                 ),
                 child: Row(
                   children: [
                     Icon(
                       Icons.local_offer,
-                      color: Colors.white,
+                      color: context.bp.warn,
                       size: 32,
                     ),
                     const SizedBox(width: 12),
@@ -991,19 +399,19 @@ class _AddAuctionPageState extends State<AddAuctionPage> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Text(
+                          Text(
                             'โปรโมชั่นพิเศษ!',
                             style: TextStyle(
-                              color: Colors.white,
+                              color: context.bp.warn,
                               fontSize: 16,
                               fontWeight: FontWeight.bold,
                             ),
                           ),
                           const SizedBox(height: 4),
-                          const Text(
+                          Text(
                             'ค่าธรรมเนียมเพียง 2% จากยอดชนะ',
                             style: TextStyle(
-                              color: Colors.white,
+                              color: context.bp.text,
                               fontSize: 14,
                             ),
                           ),
@@ -1020,8 +428,6 @@ class _AddAuctionPageState extends State<AddAuctionPage> {
                         );
                       },
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.white,
-                        foregroundColor: Colors.orange[600],
                         padding: const EdgeInsets.symmetric(
                             horizontal: 12, vertical: 8),
                         shape: RoundedRectangleBorder(
@@ -1042,7 +448,7 @@ class _AddAuctionPageState extends State<AddAuctionPage> {
               ),
 
               // Image Section
-              AddAuctionWidgets.buildImageSection(
+              AuctionImageSection.build(
                 selectedImages: _state.selectedImages,
                 onPickImage: _pickImage,
                 onTakePhoto: _takePhoto,
@@ -1066,7 +472,7 @@ class _AddAuctionPageState extends State<AddAuctionPage> {
               ),
 
               // Date Section
-              AddAuctionWidgets.buildDateSection(
+              AuctionDateSection.build(
                 startDate: _state.startDate,
                 endDate: _state.endDate,
                 onSelectStartDate: () => _selectDate(context, true),
@@ -1087,7 +493,7 @@ class _AddAuctionPageState extends State<AddAuctionPage> {
               ),
 
               // Delivery Section
-              AddAuctionWidgets.buildDeliverySection(
+              AuctionDeliverySection.build(
                 deliveryType: _state.deliveryType,
                 deliveryPriceController: _state.deliveryPriceController,
                 deliveryPricePerKmController: _state.deliveryPricePerKmController,
@@ -1105,7 +511,7 @@ class _AddAuctionPageState extends State<AddAuctionPage> {
 
               // Bulk Sale Section for AS03
               if (_state.selectedQuotationTypeCode == 'AS03')
-                AddAuctionWidgets.buildBulkSaleSection(
+                AuctionBulkSaleSection.build(
                   startingPriceController: _state.startingPriceController,
                   maxQuantityController: _state.maxQuantityController,
                   onStartingPriceChanged: (value) {
@@ -1115,7 +521,7 @@ class _AddAuctionPageState extends State<AddAuctionPage> {
 
               // Combined Price Section (for non-AS03 types)
               if (_state.selectedQuotationTypeCode != 'AS03')
-                AddAuctionWidgets.buildCombinedPriceSection(
+                AuctionPriceSection.build(
                   startingPriceController: _state.startingPriceController,
                   minIncrementController: _state.minIncrementController,
                   isPercentage: _state.isPercentage,
@@ -1176,15 +582,15 @@ class _AddAuctionPageState extends State<AddAuctionPage> {
                 child: ElevatedButton(
                   onPressed: (_state.isSubmitting || _state.selectedImages.isEmpty) ? null : _submitForm,
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: _state.selectedImages.isEmpty ? Colors.grey : Colors.blue,
-                    foregroundColor: Colors.white,
+                    backgroundColor: context.bp.primary,
+                    foregroundColor: context.bp.onPrimary,
                     padding: const EdgeInsets.symmetric(vertical: 16),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(12),
                     ),
                   ),
                   child: _state.isSubmitting
-                      ? const Row(
+                      ? Row(
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
                             SizedBox(
@@ -1192,8 +598,7 @@ class _AddAuctionPageState extends State<AddAuctionPage> {
                               height: 20,
                               child: CircularProgressIndicator(
                                 strokeWidth: 2,
-                                valueColor:
-                                    AlwaysStoppedAnimation<Color>(Colors.white),
+                                color: context.bp.muted,
                               ),
                             ),
                             SizedBox(width: 8),

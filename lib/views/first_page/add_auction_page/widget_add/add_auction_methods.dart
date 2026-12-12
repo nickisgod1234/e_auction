@@ -1,13 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:e_auction/theme/bid_palette.dart';
+import 'package:e_auction/core/app_log.dart';
 import 'package:image_picker/image_picker.dart';
 import 'dart:io';
 import 'dart:convert';
 import 'package:intl/intl.dart';
 import 'package:e_auction/services/add_auction_service/add_auction_service.dart';
-import 'package:http/http.dart' as http;
-import 'package:path_provider/path_provider.dart';
-import 'package:path/path.dart' as path;
 import 'package:e_auction/views/config/config_prod.dart';
+import 'add_auction_widgets.dart';
 
 class AddAuctionMethods {
   // Image Picker Methods
@@ -44,6 +44,7 @@ class AddAuctionMethods {
       firstDate: DateTime.now(),
       lastDate: DateTime.now().add(const Duration(days: 365)),
     );
+    if (!context.mounted) return null;
 
     if (pickedDate != null) {
       final TimeOfDay? pickedTime = await showTimePicker(
@@ -156,7 +157,8 @@ class AddAuctionMethods {
       builder: (BuildContext context) {
         return AlertDialog(
           title: const Text('ยืนยันการเพิ่มประมูล'),
-          content: const Text('คุณต้องการเพิ่มประมูลนี้หรือไม่?'),
+          content: const Text('คุณต้องการเพิ่มประมูลนี้หรือไม่?\n\n'
+              '${AddAuctionWidgets.shippingNotIncludedText} ${AddAuctionWidgets.shippingNotIncludedDetail}'),
           actions: [
             TextButton(
               onPressed: () => Navigator.of(context).pop(false),
@@ -183,11 +185,11 @@ class AddAuctionMethods {
     if (auctionData.containsKey('quotation_type_code') || 
         (auctionData.containsKey('max_quantity_available') && auctionData.containsKey('sourcing'))) {
       // Data is already formatted, use it directly
-      print('DEBUG: AddAuctionMethods.saveAuction - Data is already formatted, using directly');
+      AppLog.d('DEBUG: AddAuctionMethods.saveAuction - Data is already formatted, using directly');
       formattedData = Map<String, dynamic>.from(auctionData);
     } else {
       // Format data for API
-      print('DEBUG: AddAuctionMethods.saveAuction - Formatting data for API');
+      AppLog.d('DEBUG: AddAuctionMethods.saveAuction - Formatting data for API');
       formattedData = await AddAuctionService.formatAuctionDataForAPI(auctionData);
     }
     
@@ -204,14 +206,15 @@ class AddAuctionMethods {
   }
 
   // Show Success Dialog
-  static void showSuccessDialog(BuildContext context) {
+  /// [onDone] = หน้าลงขายเป็นแท็บในหน้าแรก กดตกลงแล้วให้หน้าแรกพาไปต่อ (ไม่ปิดหน้า เพราะไม่ได้เปิดเป็นหน้าใหม่)
+  static void showSuccessDialog(BuildContext context, {VoidCallback? onDone}) {
     showDialog(
       context: context,
       builder: (BuildContext context) {
         return AlertDialog(
           title: Row(
             children: [
-              Icon(Icons.check_circle, color: Colors.green, size: 28),
+              Icon(Icons.check_circle, color: context.bp.ok, size: 28),
               const SizedBox(width: 8),
               const Text('สำเร็จ'),
             ],
@@ -221,7 +224,11 @@ class AddAuctionMethods {
             ElevatedButton(
               onPressed: () {
                 Navigator.of(context).pop();
-                Navigator.of(context).pop(); // Go back to previous page
+                if (onDone != null) {
+                  onDone();
+                } else {
+                  Navigator.of(context).pop(); // เปิดเป็นหน้าใหม่: กลับหน้าก่อนหน้า
+                }
               },
               child: const Text('ตกลง'),
             ),
@@ -239,7 +246,7 @@ class AddAuctionMethods {
         return AlertDialog(
           title: Row(
             children: [
-              Icon(Icons.error, color: Colors.red, size: 28),
+              Icon(Icons.error, color: context.bp.bad, size: 28),
               const SizedBox(width: 8),
               const Text('เกิดข้อผิดพลาด'),
             ],
@@ -286,47 +293,9 @@ class AddAuctionMethods {
     return await AddAuctionService.getUserPreviousAuctions();
   }
 
-  // Download image from URL and convert to File
-  static Future<File?> downloadImageFromUrl(String imageUrl) async {
-    try {
-      // Skip if URL is empty or invalid
-      if (imageUrl.isEmpty || 
-          imageUrl == 'assets/images/noimage.jpg' ||
-          (!imageUrl.startsWith('http://') && !imageUrl.startsWith('https://'))) {
-        return null;
-      }
-
-      // Download image
-      final response = await http.get(Uri.parse(imageUrl)).timeout(
-        Duration(seconds: 30),
-      );
-
-      if (response.statusCode == 200) {
-        // Get temporary directory
-        final directory = await getTemporaryDirectory();
-        
-        // Generate unique filename
-        final fileName = path.basename(imageUrl);
-        final fileExtension = path.extension(fileName).isEmpty 
-            ? '.jpg' 
-            : path.extension(fileName);
-        final uniqueFileName = '${DateTime.now().millisecondsSinceEpoch}$fileExtension';
-        final filePath = path.join(directory.path, uniqueFileName);
-        
-        // Save file
-        final file = File(filePath);
-        await file.writeAsBytes(response.bodyBytes);
-        
-        return file;
-      } else {
-        print('Failed to download image: ${response.statusCode}');
-        return null;
-      }
-    } catch (e) {
-      print('Error downloading image: $e');
-      return null;
-    }
-  }
+  // โหลดรูปจาก URL ลงไฟล์ (ทำใน service)
+  static Future<File?> downloadImageFromUrl(String imageUrl) =>
+      AddAuctionService.downloadImage(imageUrl);
 
   // Parse image URLs from quotation_image field
   static List<String> parseImageUrls(String? imageData) {
@@ -385,10 +354,6 @@ class AddAuctionMethods {
     // Build full URL
     String baseUrl = 'https://cm-mecustomers.com/${Config.erpPrd}/modules/sales/uploads/quotation/$imageName';
     
-    // Convert to HTTP for Android
-    if (Platform.isAndroid) {
-      baseUrl = baseUrl.replaceFirst('https://', 'http://');
-    }
     
     return baseUrl;
   }

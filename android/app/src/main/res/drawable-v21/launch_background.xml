@@ -1,12 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Modify this file to customize your launch splash screen -->
+<!-- หน้าเปิดแอป (ก่อน Flutter วาดเฟรมแรก): พื้นสีแบรนด์ + โลโก้และชื่อ BidDee กลางจอ (เดิมจอขาวเปล่า)
+     launch_logo = ผืน 192x192dp ชุดเดียวกับไอคอน Android 12+, iOS และหน้าโหลดใน Flutter (tool/make_splash.py) -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:drawable="?android:colorBackground" />
-
-    <!-- You can insert your own image assets here -->
-    <!-- <item>
+    <item android:drawable="@color/splash_background" />
+    <item>
         <bitmap
             android:gravity="center"
-            android:src="@mipmap/launch_image" />
-    </item> -->
+            android:src="@drawable/launch_logo" />
+    </item>
 </layer-list>

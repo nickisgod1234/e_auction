@@ -25,7 +25,9 @@ class ChatSession {
       status: json['status'],
       createdAt: DateTime.parse(json['created_at']),
       updatedAt: DateTime.parse(json['updated_at']),
-      lastMessageAt: DateTime.parse(json['last_message_at']),
+      // บาง backend ส่ง null เมื่อยังไม่มีข้อความ ใช้เวลาอัปเดตแทน ไม่ให้แอปพัง
+      lastMessageAt: DateTime.tryParse(json['last_message_at']?.toString() ?? '') ??
+          DateTime.parse(json['updated_at']),
     );
   }
 

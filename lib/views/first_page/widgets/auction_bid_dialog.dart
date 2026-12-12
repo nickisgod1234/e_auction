@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:e_auction/theme/bid_palette.dart';
+import 'package:e_auction/core/app_log.dart';
 import 'package:flutter/services.dart';
 import 'package:e_auction/utils/format.dart';
 import 'package:e_auction/views/first_page/widgets/auction_image_widget.dart';
@@ -54,12 +56,12 @@ class _AuctionBidDialogState extends State<AuctionBidDialog> {
     // คำนวณขีดจำกัด 20% ของราคาขั้นต่ำ
     final maxBidLimit = (minBid * 1.2).round();
     final minBidLimit = (currentPrice * 0.8).round();
-    print('DEBUG: Current Price: $currentPrice');
-    print('DEBUG: Min Bid: $minBid');
-    print('DEBUG: Minimum Increase: $minimumIncrease');
-    print('DEBUG: Max Bid Limit (Min Bid * 1.2): $maxBidLimit');
-    print('DEBUG: Min Bid Limit (20%): $minBidLimit');
-    print('DEBUG: Calculation: $minBid * 1.2 = ${minBid * 1.2}');
+    AppLog.d('DEBUG: Current Price: $currentPrice');
+    AppLog.d('DEBUG: Min Bid: $minBid');
+    AppLog.d('DEBUG: Minimum Increase: $minimumIncrease');
+    AppLog.d('DEBUG: Max Bid Limit (Min Bid * 1.2): $maxBidLimit');
+    AppLog.d('DEBUG: Min Bid Limit (20%): $minBidLimit');
+    AppLog.d('DEBUG: Calculation: $minBid * 1.2 = ${minBid * 1.2}');
     
     bidController.text = Format.formatNumber(minBid);
   }
@@ -122,9 +124,9 @@ class _AuctionBidDialogState extends State<AuctionBidDialog> {
                     Container(
                       padding: EdgeInsets.all(12),
                       decoration: BoxDecoration(
-                        color: Colors.grey[50],
+                        color: context.bp.bg,
                         borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: Colors.grey[200]!),
+                        border: Border.all(color: context.bp.line),
                       ),
                       child: Row(
                         children: [
@@ -156,7 +158,7 @@ class _AuctionBidDialogState extends State<AuctionBidDialog> {
                                   'ผู้ขาย: Cloudmate',
                                   style: TextStyle(
                                     fontSize: 14,
-                                    color: Colors.grey[600],
+                                    color: context.bp.muted,
                                   ),
                                 ),
                               ],
@@ -196,7 +198,7 @@ class _AuctionBidDialogState extends State<AuctionBidDialog> {
                                 style: TextStyle(
                                   fontSize: 16,
                                   fontWeight: FontWeight.w500,
-                                  color: Colors.grey[700],
+                                  color: context.bp.muted,
                                 ),
                               ),
                               Text(
@@ -217,7 +219,7 @@ class _AuctionBidDialogState extends State<AuctionBidDialog> {
                                 isReverseAuction ? 'ราคาสูงสุดที่เสนอได้:' : 'ราคาขั้นต่ำ:',
                                 style: TextStyle(
                                   fontSize: 14,
-                                  color: Colors.grey[600],
+                                  color: context.bp.muted,
                                 ),
                               ),
                               Text(
@@ -246,7 +248,7 @@ class _AuctionBidDialogState extends State<AuctionBidDialog> {
                             hintText: Format.formatNumber(minBid),
                             border: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(12),
-                              borderSide: BorderSide(color: Colors.grey[300]!),
+                              borderSide: BorderSide(color: context.bp.line),
                             ),
                             focusedBorder: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(12),
@@ -260,7 +262,7 @@ class _AuctionBidDialogState extends State<AuctionBidDialog> {
                               color: isReverseAuction ? Colors.red : Colors.green
                             ),
                             filled: true,
-                            fillColor: Colors.grey[50],
+                            fillColor: context.bp.bg,
                           ),
                           keyboardType: TextInputType.number,
                           style: TextStyle(fontSize: 16),
@@ -290,10 +292,10 @@ class _AuctionBidDialogState extends State<AuctionBidDialog> {
                             builder: (context) {
                               final maxBidDisplay = (minBid * 1.2).round();
                               final minBidDisplay = (currentPrice * 0.8).round();
-                              print('DEBUG: Display - Current Price: $currentPrice');
-                              print('DEBUG: Display - Min Bid: $minBid');
-                              print('DEBUG: Display - Max Bid: $maxBidDisplay');
-                              print('DEBUG: Display - Calculation: $minBid * 1.2 = $maxBidDisplay');
+                              AppLog.d('DEBUG: Display - Current Price: $currentPrice');
+                              AppLog.d('DEBUG: Display - Min Bid: $minBid');
+                              AppLog.d('DEBUG: Display - Max Bid: $maxBidDisplay');
+                              AppLog.d('DEBUG: Display - Calculation: $minBid * 1.2 = $maxBidDisplay');
                             
                             return Row(
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -336,7 +338,7 @@ class _AuctionBidDialogState extends State<AuctionBidDialog> {
                       child: ElevatedButton(
                         style: ElevatedButton.styleFrom(
                           backgroundColor: Colors.grey[300],
-                          foregroundColor: Colors.grey[700],
+                          foregroundColor: context.bp.muted,
                           shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(12)),
                           padding: EdgeInsets.symmetric(vertical: 16),

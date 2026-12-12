@@ -1,42 +1,24 @@
 import 'dart:convert';
-import 'dart:io';
+import 'package:e_auction/core/app_log.dart';
 import 'package:http/http.dart' as http;
-import 'package:http/io_client.dart';
+import 'package:e_auction/core/api_client.dart';
+import 'package:e_auction/core/app_error.dart';
+import 'package:e_auction/core/cm_api.dart';
+import 'package:e_auction/services/product_cm.dart';
 import 'package:e_auction/views/config/config_prod.dart';
 
 class ProductApprovalService {
   static String get baseUrl => Config.erpWriteBaseUrl;
-  late http.Client _client;
-
-  ProductApprovalService() {
-    _client = _createHttpClient();
-  }
+  ProductApprovalService();
 
   // ใช้ baseUrl จาก Config
-  ProductApprovalService.defaultInstance() {
-    _client = _createHttpClient();
-  }
+  ProductApprovalService.defaultInstance();
 
-  http.Client _createHttpClient() {
-    if (Platform.isAndroid) {
-      // สำหรับ Android ให้ bypass SSL verification
-      final client = HttpClient();
-      client.badCertificateCallback =
-          (X509Certificate cert, String host, int port) {
-        return true; // ยอมรับ certificate ทั้งหมด
-      };
-      return IOClient(client);
-    } else {
-      // สำหรับ iOS และ platform อื่นๆ ใช้ default
-      return http.Client();
-    }
-  }
+  /// ตัวเชื่อมต่อกลางของแอป (ตรวจใบรับรอง มีเวลารอ)
+  http.Client get _client => ApiClient.instance.raw;
 
   // แปลง HTTPS เป็น HTTP สำหรับ Android
   String _getBaseUrl() {
-    if (Platform.isAndroid) {
-      return baseUrl.replaceFirst('https://', 'http://');
-    }
     return baseUrl;
   }
 
@@ -51,6 +33,7 @@ class ProductApprovalService {
     String? type,
     String? date,
   }) async {
+    if (CmApi.enabled) return _cmList(status: status, type: type, date: date);
     try {
       final Map<String, String> queryParams = {};
       if (status != null && status.isNotEmpty) queryParams['status'] = status;
@@ -95,6 +78,7 @@ class ProductApprovalService {
 
   // ดึงรายละเอียดสินค้า
   Future<ProductApprovalResponse> getProductDetail(int quotationId) async {
+    if (CmApi.enabled) return _cmDetail(quotationId);
     try {
       final uri = Uri.parse(
               '${_getBaseUrl()}/modules/sales/controllers/flutter_quotation_approval_controller.php')
@@ -148,6 +132,7 @@ class ProductApprovalService {
     required String status, // 'approved' หรือ 'rejected'
     String? comment,
   }) async {
+    if (CmApi.enabled) return _cmReview(quotationId, status, comment);
     try {
       final requestData = {
         'quotation_id': quotationId,
@@ -159,9 +144,8 @@ class ProductApprovalService {
       final uri = Uri.parse(
           '${_getBaseUrl()}/modules/sales/controllers/flutter_quotation_approval_controller.php');
 
-      print('ProductApprovalService.approveProduct URL: $uri');
-      print(
-          'ProductApprovalService.approveProduct Body: ${jsonEncode(requestData)}');
+      AppLog.d('ProductApprovalService.approveProduct URL: $uri');
+      AppLog.d('ProductApprovalService.approveProduct Body: ${jsonEncode(requestData)}');
 
       final response = await _client.post(
         uri,
@@ -169,9 +153,8 @@ class ProductApprovalService {
         body: jsonEncode(requestData),
       );
 
-      print(
-          'ProductApprovalService.approveProduct Response: ${response.statusCode}');
-      print('ProductApprovalService.approveProduct Body: ${response.body}');
+      AppLog.d('ProductApprovalService.approveProduct Response: ${response.statusCode}');
+      AppLog.d('ProductApprovalService.approveProduct Body: ${response.body}');
 
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body);
@@ -196,6 +179,7 @@ class ProductApprovalService {
   Future<SimpleApiResponse> submitItemsToErp({
     required List<Map<String, dynamic>> items,
   }) async {
+    if (CmApi.enabled) return _cmSubmitToErp(items);
     try {
       final cleanedItems = items
           .map(_removeEmptyValues)
@@ -261,6 +245,86 @@ class ProductApprovalService {
     }
   }
 
+  // ---------- ทาง cm-api (สิทธิ์แอดมินตรวจที่เซิร์ฟเวอร์ด้วย token · B2) ----------
+
+  /// สินค้าที่โหลดล่าสุด ใช้เปิดรายละเอียดโดยไม่ต้องโหลดใหม่ (cm-api ไม่มี endpoint รายการเดียวของแอดมิน)
+  static final Map<int, ProductQuotation> _cmCache = {};
+
+  static const _cmStatus = {'0': 'pending', '1': 'approved', '2': 'rejected', '3': 'sold_out'};
+
+  Future<ProductApprovalResponse> _cmList({String? status, String? type, String? date}) async {
+    try {
+      var rows = await ProductCm.adminList(status: _cmStatus[status ?? '']);
+      for (final p in rows) {
+        _cmCache[p.quotationId] = p;
+      }
+      // กรองประเภท/วันที่ในเครื่อง (cm-api กรองแค่สถานะ)
+      if (type != null && type.isNotEmpty) {
+        rows = rows.where((p) => p.typeCode == type || p.typeDescription == type).toList();
+      }
+      if (date != null && date.isNotEmpty) {
+        rows = rows.where((p) {
+          final start = p.startsAt?.toLocal();
+          return start != null && start.toIso8601String().startsWith(date);
+        }).toList();
+      }
+      return ProductApprovalResponse(status: 'success', message: '', data: rows);
+    } catch (e) {
+      return ProductApprovalResponse(status: 'error', message: AppError.from(e).message, data: []);
+    }
+  }
+
+  Future<ProductApprovalResponse> _cmDetail(int quotationId) async {
+    var product = _cmCache[quotationId];
+    if (product == null) {
+      final list = await _cmList();
+      if (list.status != 'success') return list;
+      product = _cmCache[quotationId];
+    }
+    return product == null
+        ? ProductApprovalResponse(status: 'error', message: 'ไม่พบข้อมูลสินค้ารหัส $quotationId', data: [])
+        : ProductApprovalResponse(status: 'success', message: '', data: [product]);
+  }
+
+  /// อนุมัติ/ปฏิเสธ · ข้อความสำเร็จรูปของแอปตอนอนุมัติไม่ส่ง (ไม่ให้ไปโผล่เป็นหมายเหตุในแชทของผู้ขาย)
+  /// ปฏิเสธต้องมีเหตุผล (เซิร์ฟเวอร์บังคับ) จึงส่งข้อความที่แอปใส่ให้ไปด้วย
+  /// เซิร์ฟเวอร์แจ้งผู้ขายเองทั้ง push และแชท (T12)
+  Future<ProductApprovalResponse> _cmReview(int quotationId, String status, String? comment) async {
+    final text = comment?.trim() ?? '';
+    final send = (status == 'approved' && ProductQuotation._boilerplateComments.contains(text)) ? null : text;
+    try {
+      final r = await ProductCm.review(quotationId, decision: status, comment: send);
+      _cmCache[quotationId] = r.product;
+      return ProductApprovalResponse(status: 'success', message: 'บันทึกผลแล้ว', data: [r.product]);
+    } catch (e) {
+      return ProductApprovalResponse(status: 'error', message: AppError.from(e).message, data: []);
+    }
+  }
+
+  /// ส่งเข้า ERP ผ่าน cm-api (POST /admin/products/{id}/erp) แทนการเดา URL ของ ERP
+  /// รหัสสินค้าอ่านจาก material_code `MAT-00563` ที่หน้าอนุมัติสร้างจาก quotation_id
+  Future<SimpleApiResponse> _cmSubmitToErp(List<Map<String, dynamic>> items) async {
+    final codes = <String>[];
+    for (final item in items) {
+      final match = RegExp(r'^MAT-0*(\d+)$').firstMatch(item['material_code']?.toString() ?? '');
+      final productId = int.tryParse(match?.group(1) ?? '');
+      final vendorId = item['vendor_id']?.toString().trim() ?? '';
+      final vendorName = item['vendor_name']?.toString().trim() ?? '';
+      if (productId == null || vendorId.isEmpty || vendorName.isEmpty) {
+        return SimpleApiResponse(success: false, message: 'ข้อมูลส่ง ERP ไม่ครบ (รหัสสินค้า vendor_id vendor_name)');
+      }
+      try {
+        final r = await ProductCm.submitToErp(productId,
+            vendorId: vendorId, vendorName: vendorName, vendorSequence: item['vendor_sequence']?.toString());
+        codes.add(r['material_code']?.toString() ?? 'MAT-${productId.toString().padLeft(5, '0')}');
+      } catch (e) {
+        return SimpleApiResponse(success: false, message: AppError.from(e).message);
+      }
+    }
+    return SimpleApiResponse(
+        success: true, message: 'ส่งเข้ารายการรออนุมัติของ ERP แล้ว (${codes.join(', ')}) รอเจ้าหน้าที่ ERP อนุมัติ');
+  }
+
   Map<String, dynamic> _removeEmptyValues(Map<String, dynamic> input) {
     final result = <String, dynamic>{};
     input.forEach((key, value) {
@@ -279,9 +343,7 @@ class ProductApprovalService {
         Config.apiUrlAuction.contains('www.')
             ? Config.apiUrlAuction.replaceFirst('www.', '')
             : Config.apiUrlAuction.replaceFirst('://', '://www.');
-    final altBase = Platform.isAndroid
-        ? alternateHost.replaceFirst('https://', 'http://')
-        : alternateHost;
+    final altBase = alternateHost;
 
     // ลองหลาย path เพราะ server บางชุดตั้ง route ไม่เหมือนกัน
     const candidatePaths = [
@@ -316,18 +378,17 @@ class ProductApprovalResponse {
   });
 
   factory ProductApprovalResponse.fromJson(Map<String, dynamic> json) {
-    print('ProductApprovalResponse.fromJson Input: $json');
+    AppLog.d('ProductApprovalResponse.fromJson Input: $json');
 
     List<ProductQuotation> quotations = [];
 
     if (json['data'] != null) {
-      print(
-          'ProductApprovalResponse.fromJson Data type: ${json['data'].runtimeType}');
-      print('ProductApprovalResponse.fromJson Data content: ${json['data']}');
+      AppLog.d('ProductApprovalResponse.fromJson Data type: ${json['data'].runtimeType}');
+      AppLog.d('ProductApprovalResponse.fromJson Data content: ${json['data']}');
 
       if (json['data'] is List) {
         quotations = (json['data'] as List).map((item) {
-          print('ProductApprovalResponse.fromJson Processing item: $item');
+          AppLog.d('ProductApprovalResponse.fromJson Processing item: $item');
           return ProductQuotation.fromJson(item);
         }).toList();
       } else if (json['data'] is Map) {
@@ -335,8 +396,7 @@ class ProductApprovalResponse {
       }
     }
 
-    print(
-        'ProductApprovalResponse.fromJson Final quotations count: ${quotations.length}');
+    AppLog.d('ProductApprovalResponse.fromJson Final quotations count: ${quotations.length}');
 
     return ProductApprovalResponse(
       status: json['status'] ?? 'error',
@@ -367,6 +427,28 @@ class ProductQuotation {
   final String? approvalComment;
   final List<QuotationMessage>? messages;
 
+  // ช่องที่มีเฉพาะข้อมูลจาก cm-api (ProductCm.fromCm) · ทางเดิมเป็นค่าเริ่มต้น
+  /// มาจาก cm-api (แก้/ยกเลิกได้ตามกติกาของเซิร์ฟเวอร์)
+  final bool fromCmApi;
+
+  /// รหัสประเภท AS01 / AS02 / AS03
+  final String? typeCode;
+
+  /// สถานะประมูล live / upcoming / ended / sold_out / pending / rejected
+  final String? state;
+
+  /// จำนวนครั้งที่เสนอราคา/จองแล้ว
+  final int bidCount;
+
+  /// AS03: จำนวนทั้งหมด
+  final int? quantityTotal;
+
+  /// รายละเอียดสินค้า (ชื่ออยู่ใน [description] ตามช่องเดิม)
+  final String? detail;
+
+  /// รูปเป็น URL เต็มจาก cm-api (ทางเดิม null แล้วต่อ URL จาก [quotationImage])
+  final List<String>? imageList;
+
   ProductQuotation({
     required this.quotationId,
     this.customerId,
@@ -385,6 +467,13 @@ class ProductQuotation {
     this.quotationImage,
     this.approvalComment,
     this.messages,
+    this.fromCmApi = false,
+    this.typeCode,
+    this.state,
+    this.bidCount = 0,
+    this.quantityTotal,
+    this.detail,
+    this.imageList,
   });
 
   factory ProductQuotation.fromJson(Map<String, dynamic> json) {
@@ -483,6 +572,8 @@ class ProductQuotation {
         return 'อนุมัติแล้ว';
       case 2:
         return 'ปฏิเสธ';
+      case 3:
+        return 'ปิดการขายแล้ว';
       default:
         return 'รออนุมัติ';
     }
@@ -497,12 +588,40 @@ class ProductQuotation {
         return 'green';
       case 2:
         return 'red';
+      case 3:
+        return 'grey';
       default:
         return 'orange';
     }
   }
 
   bool get canApprove => status == 0 || status == null;
+
+  /// เวลาเริ่มประมูล (null ถ้าอ่านไม่ได้)
+  DateTime? get startsAt => DateTime.tryParse(auctionStartDate?.trim() ?? '');
+
+  /// แก้ได้ไหม (ทาง cm-api · ตรงกับกติกาเซิร์ฟเวอร์ ซึ่งตรวจซ้ำเสมอ):
+  /// ยังไม่มีผู้เสนอราคา/จอง · ไม่ใช่ปิดการขาย · อนุมัติแล้วต้องยังไม่ถึงเวลาเริ่ม
+  bool canEditAt(DateTime now) {
+    if (!fromCmApi || bidCount > 0 || status == 3) return false;
+    if (status == 1) {
+      final start = startsAt;
+      return start != null && now.isBefore(start);
+    }
+    return true;
+  }
+
+  /// ยกเลิกได้ไหม (ทาง cm-api): ยังไม่มีผู้เสนอราคา/จอง และไม่ใช่ปิดการขาย (เริ่มแล้วก็ยกเลิกได้)
+  bool get canCancel => fromCmApi && bidCount == 0 && status != 3;
+
+  /// เหตุผลที่แก้/ยกเลิกไม่ได้ เป็นข้อความไทย (null = ทำได้หรือไม่ใช่ทาง cm-api)
+  String? lockReasonAt(DateTime now) {
+    if (!fromCmApi) return null;
+    if (status == 3) return 'สินค้านี้ปิดการขายแล้ว แก้ไขหรือยกเลิกไม่ได้';
+    if (bidCount > 0) return 'มีผู้เสนอราคาหรือจองแล้ว แก้ไขหรือยกเลิกไม่ได้ กรุณาติดต่อเจ้าหน้าที่';
+    if (!canEditAt(now)) return 'ประมูลเริ่มแล้ว แก้ไขไม่ได้ ยกเลิกได้ถ้ายังไม่มีผู้เสนอราคา';
+    return null;
+  }
 
   /// ข้อความที่แอปส่งไปเองเมื่อ admin กดอนุมัติ/ปฏิเสธโดยไม่กรอกเหตุผล
   ///
@@ -547,6 +666,8 @@ class ProductQuotation {
   }
 
   List<String> get imageUrls {
+    final list = imageList;
+    if (list != null) return list;
     if (quotationImage == null || quotationImage!.isEmpty) {
       return [];
     }
@@ -592,10 +713,10 @@ class ProductQuotation {
         }
       }
     } catch (e) {
-      print('Error parsing image data: $e');
+      AppLog.w('Error parsing image data: $e');
     }
 
-    print('ProductQuotation.imageUrls - Returning empty list');
+    AppLog.d('ProductQuotation.imageUrls - Returning empty list');
     return [];
   }
 }

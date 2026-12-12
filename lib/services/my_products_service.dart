@@ -2,10 +2,13 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:e_auction/core/cm_api.dart';
 import 'package:e_auction/services/product_approval_service.dart';
+import 'package:e_auction/services/product_cm.dart';
 import 'package:e_auction/utils/user_data_manager.dart';
 import 'package:e_auction/views/config/config_prod.dart';
 import 'package:http/http.dart' as http;
+import 'package:e_auction/core/api_client.dart';
 
 /// ดึงสินค้าที่ผู้ใช้ลงประมูลไว้เอง พร้อมสถานะการอนุมัติ
 ///
@@ -33,13 +36,16 @@ class MyProductsService {
   static bool? _serverFiltersByCustomer;
 
   static Future<List<ProductQuotation>> getMyProducts() async {
+    // ทาง cm-api: GET /biddee/me/products ของบัญชีใน token (ไม่ส่ง customer_id)
+    if (CmApi.enabled) return ProductCm.mine();
     final customerId = await UserDataManager.getID();
     if (customerId == null || customerId.trim().isEmpty) {
       return [];
     }
 
     final ownerId = customerId.trim();
-    final client = http.Client();
+    // ใช้ตัวเชื่อมต่อกลาง (close() ของตัวนี้ไม่ปิดตัวที่ใช้ร่วมกัน)
+    final client = ApiClient.instance.raw;
     try {
       if (_serverFiltersByCustomer == false) {
         return _sorted(await _fetchLegacy(client, ownerId));

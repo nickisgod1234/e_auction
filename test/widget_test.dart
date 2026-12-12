@@ -1,30 +1,48 @@
-// This is a basic Flutter widget test.
+// Smoke test: เปิดแอปครั้งแรกแล้วต้องเห็นหน้า login ไม่ crash
 //
-// To perform an interaction with a widget in your test, use the WidgetTester
-// utility in the flutter_test package. For example, you can send tap and scroll
-// gestures. You can also use WidgetTester to find child widgets in the widget
-// tree, read text, and verify that the values of widget properties are correct.
+// ทดสอบเฉพาะ MyApp (ไม่รวม main()) จึงไม่เรียก Firebase, notification
+// หรือ API จริง ส่วน SharedPreferences กับ PackageInfo ใช้ค่าจำลอง
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:package_info_plus/package_info_plus.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:e_auction/main.dart';
+import 'package:e_auction/views/first_page/request_otp_page/request_otp_login.dart';
 
 void main() {
-  testWidgets('Counter increments smoke test', (WidgetTester tester) async {
-    // Build our app and trigger a frame.
+  setUp(() {
+    // ผู้ใช้ใหม่ ยังไม่เคยล็อกอิน
+    SharedPreferences.setMockInitialValues({});
+    PackageInfo.setMockInitialValues(
+      appName: 'e_auction',
+      packageName: 'com.cloudmate.th.e_auction',
+      version: '1.1.1',
+      buildNumber: '24',
+      buildSignature: '',
+    );
+  });
+
+  testWidgets('เปิดแอปครั้งแรกแล้วเห็นหน้า login', (tester) async {
     await tester.pumpWidget(const MyApp());
+    await tester.pumpAndSettle();
 
-    // Verify that our counter starts at 0.
-    expect(find.text('0'), findsOneWidget);
-    expect(find.text('1'), findsNothing);
+    expect(find.byType(RequestOtpLoginPage), findsOneWidget);
+    expect(find.text('ล็อกอินด้วยเบอร์โทร'), findsOneWidget);
+    expect(find.text('เวอร์ชัน 1.1.1'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 
-    // Tap the '+' icon and trigger a frame.
-    await tester.tap(find.byIcon(Icons.add));
-    await tester.pump();
+  testWidgets('กดล็อกอินด้วยเบอร์โทรแล้วมีช่องกรอกเบอร์', (tester) async {
+    await tester.pumpWidget(const MyApp());
+    await tester.pumpAndSettle();
 
-    // Verify that our counter has incremented.
-    expect(find.text('0'), findsNothing);
-    expect(find.text('1'), findsOneWidget);
+    await tester.tap(find.text('ล็อกอินด้วยเบอร์โทร'));
+    await tester.pumpAndSettle();
+
+    expect(find.widgetWithText(TextField, 'กรอกเบอร์โทรศัพท์'), findsOneWidget);
+    expect(find.text('ตกลง'), findsOneWidget);
+    expect(find.text('ล็อกอินด้วยเบอร์โทร'), findsNothing);
   });
 }

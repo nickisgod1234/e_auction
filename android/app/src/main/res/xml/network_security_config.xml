@@ -1,21 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- S3: แอปจริงคุยด้วย https เท่านั้น และเชื่อใบรับรองของระบบเท่านั้น (ไม่เชื่อ CA ที่ผู้ใช้ติดตั้งเอง)
+     build debug ใช้ไฟล์ใน src/debug แทน เพื่อให้ต่อ cm-api บนเครื่อง dev ด้วย http ได้ -->
 <network-security-config>
-    <domain-config cleartextTrafficPermitted="true">
-        <domain includeSubdomains="true">cm-mecustomers.com</domain>
-        <domain includeSubdomains="true">cm-mejobs.com</domain>
-        <domain includeSubdomains="true">192.168.1.39</domain>
-    </domain-config>
-    <domain-config>
-        <domain includeSubdomains="true">www.cm-mecustomers.com</domain>
+    <base-config cleartextTrafficPermitted="false">
         <trust-anchors>
             <certificates src="system"/>
-            <certificates src="user"/>
-        </trust-anchors>
-    </domain-config>
-    <base-config cleartextTrafficPermitted="true">
-        <trust-anchors>
-            <certificates src="system"/>
-            <certificates src="user"/>
         </trust-anchors>
     </base-config>
-</network-security-config> 
+</network-security-config>

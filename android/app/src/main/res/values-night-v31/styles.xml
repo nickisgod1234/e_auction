@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Android 12 ขึ้นไป ระบบแสดงหน้าเปิดแอปเอง: พื้นสีแบรนด์ + ไอคอนกลางจอ
+         ไอคอนเป็นโลโก้พร้อมชื่อ BidDee ในวงกลม 192dp (ภาพชุดเดียวกับ launch_background, iOS และหน้าโหลดใน Flutter
+         สร้างด้วย tool/make_splash.py) จึงวางตรงกันทุกช่วง · ไม่ใช้ windowSplashScreenBrandingImage
+         เพราะระบบวางชื่อไว้ชิดล่างจอ ห่างจากโลโก้ ชื่อจึงกระโดดตอนเปลี่ยนไปหน้าถัดไป -->
+    <style name="LaunchTheme" parent="@android:style/Theme.Black.NoTitleBar">
+        <item name="android:windowBackground">@drawable/launch_background</item>
+        <item name="android:windowSplashScreenBackground">@color/splash_background</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_icon</item>
+    </style>
+    <style name="NormalTheme" parent="@android:style/Theme.Black.NoTitleBar">
+        <item name="android:windowBackground">?android:colorBackground</item>
+    </style>
+</resources>

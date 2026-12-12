@@ -1,6 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:e_auction/theme/bid_palette.dart';
 import 'dart:async';
 import 'package:e_auction/services/chat_service.dart';
+import 'package:e_auction/core/app_error.dart';
+import 'package:e_auction/core/cm_api.dart';
+import 'package:e_auction/core/refresh_policy.dart';
+import 'package:e_auction/services/push_notification_service.dart';
 
 class ChatManagementPage extends StatefulWidget {
   final List<Map<String, dynamic>> pendingSessions;
@@ -30,6 +35,9 @@ class _ChatManagementPageState extends State<ChatManagementPage>
   final ScrollController _pendingScrollController = ScrollController();
   final ScrollController _mySessionsScrollController = ScrollController();
   Timer? _pollingTimer;
+
+  /// ทาง cm-api: ดึงเมื่อได้ push chat_message · กลับมาเปิดแอป · สำรองทุก 30 วิเฉพาะตอนหน้าอยู่บนสุด (F1 · เดิมทุก 5 วิ)
+  RefreshPolicy? _refresh;
   
   // Local state variables
   List<Map<String, dynamic>> _pendingSessions = [];
@@ -54,10 +62,12 @@ class _ChatManagementPageState extends State<ChatManagementPage>
     return Scaffold(
       appBar: AppBar(
         title: Text('การแชท'),
-        backgroundColor: Colors.white,
-        foregroundColor: Colors.black,
+        // แท็บบนหัวสีธีม: สีตัวอักษรตามหัว (สีตั้งต้นของธีมเป็นสีหลัก แท็บจมหายไปกับหัวสีฟ้า)
         bottom: TabBar(
           controller: _tabController,
+          labelColor: context.bp.onHeader,
+          unselectedLabelColor: context.bp.onHeader.withValues(alpha: .7),
+          indicatorColor: context.bp.accent,
           tabs: [
             Tab(
               text: 'รอตอบกลับ (${_pendingSessions.length})',
@@ -73,7 +83,7 @@ class _ChatManagementPageState extends State<ChatManagementPage>
           IconButton(
             icon: Icon(Icons.refresh),
             onPressed: () async {
-              await _refreshData();
+              await _refreshData(showError: true);
               // Restart polling หลังจาก manual refresh
               _startPolling();
             },
@@ -96,11 +106,11 @@ class _ChatManagementPageState extends State<ChatManagementPage>
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(Icons.inbox, size: 64, color: Colors.grey),
+            Icon(Icons.inbox, size: 64, color: context.bp.muted),
             SizedBox(height: 16),
             Text(
               'ไม่มีการสนทนาที่รอตอบกลับ',
-              style: TextStyle(fontSize: 18, color: Colors.grey),
+              style: TextStyle(fontSize: 18, color: context.bp.muted),
             ),
           ],
         ),
@@ -109,7 +119,7 @@ class _ChatManagementPageState extends State<ChatManagementPage>
 
     return RefreshIndicator(
       onRefresh: () async {
-        await _refreshData();
+        await _refreshData(showError: true);
         // Restart polling หลังจาก manual refresh
         _startPolling();
       },
@@ -122,10 +132,10 @@ class _ChatManagementPageState extends State<ChatManagementPage>
             margin: EdgeInsets.all(8),
             child: ListTile(
               leading: CircleAvatar(
-                backgroundColor: Colors.orange,
+                backgroundColor: context.bp.warn,
                 child: Text(
                   session['customer_phone']?.substring(0, 1) ?? 'U',
-                  style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+                  style: TextStyle(color: context.bp.onStrong, fontWeight: FontWeight.bold),
                 ),
               ),
               title: Text(
@@ -145,18 +155,18 @@ class _ChatManagementPageState extends State<ChatManagementPage>
                   SizedBox(height: 4),
                   Row(
                     children: [
-                      Icon(Icons.message, size: 16, color: Colors.grey),
+                      Icon(Icons.message, size: 16, color: context.bp.muted),
                       SizedBox(width: 4),
                       Text(
                         'ข้อความ: ${session['message_count'] ?? 0}',
-                        style: TextStyle(fontSize: 12, color: Colors.grey),
+                        style: TextStyle(fontSize: 12, color: context.bp.muted),
                       ),
                       SizedBox(width: 16),
-                      Icon(Icons.access_time, size: 16, color: Colors.grey),
+                      Icon(Icons.access_time, size: 16, color: context.bp.muted),
                       SizedBox(width: 4),
                       Text(
                         _formatTime(session['created_at']),
-                        style: TextStyle(fontSize: 12, color: Colors.grey),
+                        style: TextStyle(fontSize: 12, color: context.bp.muted),
                       ),
                     ],
                   ),
@@ -179,7 +189,7 @@ class _ChatManagementPageState extends State<ChatManagementPage>
                     }
                     
                     // ไปที่หน้าแชทของคนนั้นทันที
-                    widget.onOpenChat(session['id'], _formatPhoneNumber(session['customer_phone']));
+                    _openChat(session['id'], _formatPhoneNumber(session['customer_phone']));
                   } finally {
                     setState(() {
                       _assigningSessions.remove(session['id']);
@@ -192,16 +202,16 @@ class _ChatManagementPageState extends State<ChatManagementPage>
                         height: 16,
                         child: CircularProgressIndicator(
                           strokeWidth: 2,
-                          valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+                          valueColor: AlwaysStoppedAnimation<Color>(context.bp.onStrong),
                         ),
                       )
                     : Text('รับ'),
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.green,
-                  foregroundColor: Colors.white,
+                  backgroundColor: context.bp.ok,
+                  foregroundColor: context.bp.onStrong,
                 ),
               ),
-              onTap: () => widget.onOpenChat(session['id'], _formatPhoneNumber(session['customer_phone'])),
+              onTap: () => _openChat(session['id'], _formatPhoneNumber(session['customer_phone'])),
             ),
           );
         },
@@ -215,11 +225,11 @@ class _ChatManagementPageState extends State<ChatManagementPage>
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(Icons.chat_bubble_outline, size: 64, color: Colors.grey),
+            Icon(Icons.chat_bubble_outline, size: 64, color: context.bp.muted),
             SizedBox(height: 16),
             Text(
               'ไม่มีการสนทนาที่กำลังดูแล',
-              style: TextStyle(fontSize: 18, color: Colors.grey),
+              style: TextStyle(fontSize: 18, color: context.bp.muted),
             ),
           ],
         ),
@@ -228,7 +238,7 @@ class _ChatManagementPageState extends State<ChatManagementPage>
 
     return RefreshIndicator(
       onRefresh: () async {
-        await _refreshData();
+        await _refreshData(showError: true);
         // Restart polling หลังจาก manual refresh
         _startPolling();
       },
@@ -245,10 +255,10 @@ class _ChatManagementPageState extends State<ChatManagementPage>
               leading: Stack(
                 children: [
                   CircleAvatar(
-                    backgroundColor: Colors.blue,
+                    backgroundColor: context.bp.primary,
                     child: Text(
                       session['customer_phone']?.substring(0, 1) ?? 'U',
-                      style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+                      style: TextStyle(color: context.bp.onStrong, fontWeight: FontWeight.bold),
                     ),
                   ),
                   if (hasUnread)
@@ -258,12 +268,12 @@ class _ChatManagementPageState extends State<ChatManagementPage>
                       child: Container(
                         padding: EdgeInsets.all(4),
                         decoration: BoxDecoration(
-                          color: Colors.red,
+                          color: context.bp.bad,
                           shape: BoxShape.circle,
                         ),
                         child: Text(
                           '${session['unread_count']}',
-                          style: TextStyle(color: Colors.white, fontSize: 10),
+                          style: TextStyle(color: context.bp.onStrong, fontSize: 10),
                         ),
                       ),
                     ),
@@ -289,26 +299,26 @@ class _ChatManagementPageState extends State<ChatManagementPage>
                   SizedBox(height: 4),
                   Row(
                     children: [
-                      Icon(Icons.access_time, size: 16, color: Colors.grey),
+                      Icon(Icons.access_time, size: 16, color: context.bp.muted),
                       SizedBox(width: 4),
                       Text(
                         _formatTime(session['last_message_at']),
-                        style: TextStyle(fontSize: 12, color: Colors.grey),
+                        style: TextStyle(fontSize: 12, color: context.bp.muted),
                       ),
                       if (hasUnread) ...[
                         SizedBox(width: 16),
-                        Icon(Icons.notifications_active, size: 16, color: Colors.red),
+                        Icon(Icons.notifications_active, size: 16, color: context.bp.bad),
                         SizedBox(width: 4),
                         Text(
                           'มีข้อความใหม่',
-                          style: TextStyle(fontSize: 12, color: Colors.red),
+                          style: TextStyle(fontSize: 12, color: context.bp.bad),
                         ),
                       ],
                     ],
                   ),
                 ],
               ),
-              onTap: () => widget.onOpenChat(session['id'], _formatPhoneNumber(session['customer_phone'])),
+              onTap: () => _openChat(session['id'], _formatPhoneNumber(session['customer_phone'])),
             ),
           );
         },
@@ -342,9 +352,28 @@ class _ChatManagementPageState extends State<ChatManagementPage>
     }
   }
 
+  /// เปิดห้องแชท แล้วดึงรายการใหม่ทันทีเมื่อกลับมา (ทาง cm-api · ในห้องทำเครื่องหมายอ่านแล้ว unread/ข้อความล่าสุดเปลี่ยน
+  /// ไม่งั้นค้างได้ถึงรอบ 30 วิ · ผลตรวจ F1)
+  Future<void> _openChat(int sessionId, String name) async {
+    final opened = widget.onOpenChat(sessionId, name);
+    if (opened is Future) await opened;
+    if (mounted && CmApi.enabled) unawaited(_refresh?.refreshNow(RefreshReason.manual));
+  }
+
   void _startPolling() {
     // หยุด timer เก่าก่อน (ถ้ามี)
     _pollingTimer?.cancel();
+    if (CmApi.enabled) {
+      _refresh?.dispose();
+      _refresh = RefreshPolicy(
+        onRefresh: (_) => _refreshData(),
+        interval: () => const Duration(seconds: 30),
+        isActive: () => mounted && (ModalRoute.of(context)?.isCurrent ?? true),
+        pushes: PushNotificationService.messages,
+        pushTypes: const {'chat_message'},
+      )..start();
+      return;
+    }
     
     // เริ่ม timer ใหม่ - refresh ทุก 5 วินาที
     _pollingTimer = Timer.periodic(Duration(seconds: 5), (timer) async {
@@ -356,7 +385,8 @@ class _ChatManagementPageState extends State<ChatManagementPage>
     });
   }
 
-  Future<void> _refreshData() async {
+  /// [showError] = แอดมินกดรีเฟรชหรือดึงลงเอง ให้บอกเมื่อโหลดไม่สำเร็จ (ตอนดึงเองทุก 5 วิ เงียบไว้)
+  Future<void> _refreshData({bool showError = false}) async {
     try {
       // ดึง pending sessions (ทั้งหมดที่รอตอบกลับ)
       final pendingResponse = await ChatService.getPendingSessions();
@@ -380,9 +410,15 @@ class _ChatManagementPageState extends State<ChatManagementPage>
           });
         }
       }
+      // T4: service ไม่โยน error แต่ตอบ success=false พร้อมข้อความไทย
+      final failed = !pendingResponse.success ? pendingResponse : (!mySessionsResponse.success ? mySessionsResponse : null);
+      if (showError && failed != null && mounted) {
+        showAppError(context, AppError(AppErrorKind.rejected, serverMessage: failed.message));
+      }
       
       // เรียก onRefresh เพื่ออัปเดตข้อมูลใน AdminDashboard ด้วย
-      await widget.onRefresh();
+      // ทาง cm-api รอบอัตโนมัติไม่เรียก (ดึงชุดเดียวกันซ้ำอีกรอบ) แดชบอร์ดดึงเองตอนกลับไปหน้านั้น · แอดมินกดรีเฟรชเองยังเรียก
+      if (!CmApi.enabled || showError) await widget.onRefresh();
     } catch (e) {
     
       // ถ้าเกิดข้อผิดพลาด ให้ใช้ข้อมูลจาก widget
@@ -391,6 +427,7 @@ class _ChatManagementPageState extends State<ChatManagementPage>
           _pendingSessions = _sortPendingSessions(List.from(widget.pendingSessions));
           _mySessions = _sortMySessions(List.from(widget.mySessions));
         });
+        if (showError) showAppError(context, e, onRetry: () => _refreshData(showError: true));
       }
     }
   }
@@ -398,6 +435,8 @@ class _ChatManagementPageState extends State<ChatManagementPage>
   void _stopPolling() {
     _pollingTimer?.cancel();
     _pollingTimer = null;
+    _refresh?.dispose();
+    _refresh = null;
   }
 
   // เรียงลำดับ pending sessions ให้แชทล่าสุดอยู่บนสุด

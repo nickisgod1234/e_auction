@@ -1,4 +1,6 @@
-import 'dart:ui' as ui;
+import 'package:e_auction/views/first_page/notification_page/notification_bell.dart';
+import 'package:e_auction/models/auction.dart';
+import 'package:e_auction/theme/bid_palette.dart';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -6,30 +8,30 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:e_auction/views/first_page/widget_home_cm/current_auction_card.dart';
 // import 'package:e_auction/views/first_page/widget_home_cm/completed_auction_card.dart';
 import 'package:e_auction/views/first_page/widget_home_cm/bottom_navigation_bar.dart';
-import 'package:e_auction/views/first_page/profile_page/profile.dart';
 import 'package:e_auction/views/first_page/setting_page/setting_page.dart';
-import 'package:e_auction/views/first_page/auction_page/current_auction_page.dart';
-import 'package:e_auction/views/first_page/detail_page/detail_page.dart';
 import 'package:e_auction/theme/app_theme.dart';
-import 'package:e_auction/views/first_page/auction_page/all_winner_announcements_page.dart';
-import 'package:e_auction/views/first_page/widget_home_cm/winner_announcement_card.dart';
-import 'package:e_auction/views/first_page/auction_page/auction_result_page.dart';
-import 'package:e_auction/views/first_page/notification_page/notification_page.dart';
-import 'package:e_auction/views/first_page/auction_page/quantity_reduction_auctions_page.dart';
-import 'package:e_auction/views/first_page/auction_page/auction_detail_view_page.dart';
-import 'package:e_auction/views/first_page/auction_page/quantity_reduction_auction_detail_page.dart';
-import 'package:intl/intl.dart';
 import 'package:e_auction/views/first_page/widget_home_cm/marquee_runner.dart';
 
-import 'package:e_auction/views/first_page/request_otp_page/request_otp_login.dart';
+import 'package:e_auction/views/first_page/request_otp_page/pin_login_page.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:e_auction/services/product_service.dart';
+import 'package:e_auction/services/consent_service.dart';
+import 'package:e_auction/core/cm_api.dart';
+import 'package:e_auction/core/legal_links.dart';
 import 'package:e_auction/views/config/config_prod.dart';
-import 'package:e_auction/utils/time_calculator.dart';
-import 'package:cached_network_image/cached_network_image.dart';
-// TODO: Import สำหรับระบบคูปอง - ซ่อนไว้สำหรับใช้ในเวอร์ชันหน้า
-// import 'package:e_auction/views/first_page/coupon_page/my_coupons_page.dart';
-// import 'package:e_auction/services/coupon_service.dart';
+import 'package:e_auction/services/notification_permission.dart';
+import 'package:e_auction/views/first_page/widget_home_cm/notification_prompt.dart';
+import 'package:e_auction/views/first_page/coupon_page/my_coupons_page.dart';
+import 'package:e_auction/views/first_page/my_products_page/my_products_page.dart';
+import 'package:e_auction/views/first_page/add_auction_page/add_auction_page.dart';
+import 'package:e_auction/views/first_page/service_page/service_products_page.dart';
+import 'package:e_auction/views/first_page/chat_page/chat_page.dart';
+import 'package:e_auction/views/first_page/admin_dashboard/admin_dashboard.dart';
+import 'package:e_auction/utils/user_data_manager.dart';
+import 'package:e_auction/services/coupon_service.dart';
+
+part 'home/contact_dialog.dart';
+part 'home/feed_parts.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -49,315 +51,235 @@ class _HomeScreenState extends State<HomeScreen> {
   late ProductService _productService;
 
   // Data lists
-  List<Map<String, dynamic>> _currentAuctions = [];
-  List<Map<String, dynamic>> _upcomingAuctions = [];
+  List<Auction> _currentAuctions = [];
+  List<Auction> _upcomingAuctions = [];
   bool _isLoadingCurrent = true;
   bool _isLoadingUpcoming = true;
   int _feedIndex = 0;
   String? _errorMessage;
   
-  // TODO: Coupon data - ซ่อนไว้สำหรับใช้ในเวอร์ชันหน้า
-  // Coupon data
-  // int _activeCouponCount = 0;
-  // final CouponService _couponService = CouponService();
+  /// จำนวนคูปองที่ใช้ได้ (ตัวเลขบนไอคอนคูปอง · ทาง cm-api เท่านั้น ทางเดิมไม่มีระบบคูปอง)
+  int _activeCouponCount = 0;
+
+  /// ให้ส่วนที่แยกไป part file (extension) สั่งวาดใหม่ได้ (setState ใช้ได้เฉพาะในคลาส)
+  void _update(VoidCallback fn) => setState(fn);
 
   @override
   void initState() {
     super.initState();
     _productService = ProductService(baseUrl: Config.apiUrlAuction);
-    _checkAndShowPdpaDialog();
+    _startupPrompts();
     _loadAuctionData();
-    // _loadCouponCount();
+    _loadCouponCount();
   }
-  
-  // Future<void> _loadCouponCount() async {
-  //   try {
-  //     final prefs = await SharedPreferences.getInstance();
-  //     final userId = prefs.getString('id') ?? '';
-      
-  //     if (userId.isNotEmpty) {
-  //       final coupons = await _couponService.getUserCoupons(userId);
-  //       final activeCoupons = coupons.where((c) => c.canUse).length;
-        
-  //       if (mounted) {
-  //         setState(() {
-  //           _activeCouponCount = activeCoupons;
-  //         });
-  //       }
-  //     }
-  //   } catch (e) {
-  //     print('❌ Error loading coupon count: $e');
-  //   }
-  // }
 
+  /// ตัวเลขบนไอคอนคูปอง · ทางเดิมไม่เรียกอะไร · โหลดไม่ได้เป็น 0 ไม่รบกวนหน้าแรก
+  Future<void> _loadCouponCount() async {
+    if (!CmApi.enabled) return;
+    final count = await CouponService.activeCount();
+    if (mounted) setState(() => _activeCouponCount = count);
+  }
+
+  Future<void> _openCoupons() async {
+    await Navigator.push(context, MaterialPageRoute(builder: (_) => const MyCouponsPage()));
+    _loadCouponCount();
+  }
+
+  /// โหลดรายการประมูลครั้งเดียวแล้วแยกแท็บ (เดิมแต่ละแท็บโหลดรายการก้อนใหญ่เองรวม 2 รอบ)
   Future<void> _loadAuctionData() async {
-    await Future.wait([
-      _loadCurrentAuctions(),
-      _loadUpcomingAuctions(),
-    ]);
+    setState(() {
+      _isLoadingCurrent = true;
+      _isLoadingUpcoming = true;
+      _errorMessage = null;
+    });
+    final feed = await _productService.getAuctionFeed();
+    if (!mounted) return;
+    setState(() {
+      _currentAuctions = (feed?.current ?? []).map(_productService.toAuction).toList();
+      _upcomingAuctions = (feed?.upcoming ?? []).map(_productService.toAuction).toList();
+      _errorMessage = feed == null ? 'ไม่สามารถโหลดข้อมูลการประมูลปัจจุบันได้' : null;
+      _isLoadingCurrent = false;
+      _isLoadingUpcoming = false;
+    });
   }
-
-  Future<void> _loadCurrentAuctions() async {
-    try {
-      setState(() {
-        _isLoadingCurrent = true;
-        _errorMessage = null;
-      });
-
-      final currentAuctions = await _productService.getCurrentAuctions();
-
-      if (currentAuctions != null) {
-        final formattedAuctions = currentAuctions.map((auction) {
-          final formatted = _productService.convertToAppFormat(auction);
-
-          return formatted;
-        }).toList();
-
-        setState(() {
-          _currentAuctions = formattedAuctions;
-          _isLoadingCurrent = false;
-        });
-      } else {
-        setState(() {
-          _currentAuctions = [];
-          _isLoadingCurrent = false;
-        });
-      }
-    } catch (e) {
-   
-      setState(() {
-        _errorMessage = 'ไม่สามารถโหลดข้อมูลการประมูลปัจจุบันได้';
-        _isLoadingCurrent = false;
-      });
-    }
-  }
-
-  Future<void> _loadUpcomingAuctions() async {
-    try {
-      if (mounted) {
-        setState(() {
-          _isLoadingUpcoming = true;
-        });
-      }
-      final upcomingAuctions = await _productService.getUpcomingAuctions();
-      if (!mounted) return;
-
-      if (upcomingAuctions != null) {
-        final formattedAuctions = upcomingAuctions.map((auction) {
-          return _productService.convertToAppFormat(auction);
-        }).toList();
-
-        setState(() {
-          _upcomingAuctions = formattedAuctions;
-          _isLoadingUpcoming = false;
-        });
-      } else {
-        setState(() {
-          _upcomingAuctions = [];
-          _isLoadingUpcoming = false;
-        });
-      }
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _upcomingAuctions = [];
-        _isLoadingUpcoming = false;
-      });
-    }
-  }
-
-
 
   Future<void> _refreshData() async {
     await _loadAuctionData();
   }
 
-  Future<void> _checkAndShowPdpaDialog() async {
-    final prefs = await SharedPreferences.getInstance();
-    final consent = prefs.getBool('userConsent') ?? false;
-    final userId = prefs.getString('id') ?? '';
-    final phoneNumber = prefs.getString('phone') ?? '';
-
-    // ไม่แสดง PDPA dialog สำหรับ Apple test account
-    if (userId == 'APPLE_TEST_ID' || phoneNumber == '0001112345') {
-      return;
-    }
-
-    if (!consent && !_pdpaDialogShown) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        _showPdpaDialog();
-      });
-      _pdpaDialogShown = true;
-    }
+  /// ป๊อปอัปตอนเข้าหน้าแรก เรียงทีละอัน: PDPA ก่อน แล้วค่อยถามเรื่องแจ้งเตือน (ข้อ N1)
+  Future<void> _startupPrompts() async {
+    await _checkAndShowPdpaDialog();
+    if (!mounted) return;
+    await maybeAskNotification(context, AskMoment.afterLogin);
   }
 
-  void _showPdpaDialog() {
-    bool dontShowAgain = false;
-    showDialog(
+  Future<void> _checkAndShowPdpaDialog() async {
+    if (_pdpaDialogShown) return;
+    if (!CmApi.enabled) {
+      // ทางเดิม: บัญชีทดสอบของ Apple ไม่ต้องเห็น PDPA (ทาง cm-api ให้เซิร์ฟเวอร์ตัดสิน)
+      final prefs = await SharedPreferences.getInstance();
+      final userId = prefs.getString('id') ?? '';
+      final phoneNumber = prefs.getString('phone') ?? '';
+      if (userId == 'APPLE_TEST_ID' || phoneNumber == '0001112345') return;
+    }
+    if (!await const ConsentService().needsConsent()) return;
+
+    _pdpaDialogShown = true;
+    // รอหน้าแรกวาดเสร็จก่อน แล้วรอจนผู้ใช้ปิด dialog
+    await WidgetsBinding.instance.endOfFrame;
+    if (!mounted) return;
+    await _showPdpaDialog();
+  }
+
+  Future<void> _showPdpaDialog() async {
+    await showDialog(
       context: context,
       barrierDismissible: false,
-      builder: (context) {
-        return StatefulBuilder(
-          builder: (context, setState) {
-            return AlertDialog(
-              shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16)),
-              title: Row(
-                children: [
-                  Icon(Icons.privacy_tip, color: Colors.black, size: 28),
-                  SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      'นโยบายความเป็นส่วนตัว (PDPA)',
-                      style: TextStyle(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 18,
-                          color: Colors.black),
-                    ),
-                  ),
-                ],
-              ),
-              content: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                      'บริษัทฯ จะเก็บรวบรวม ใช้ และเปิดเผยข้อมูลส่วนบุคคลของท่านเพื่อวัตถุประสงค์ในการให้บริการตามที่ท่านร้องขอ โดยท่านสามารถศึกษารายละเอียดเพิ่มเติมได้ในนโยบายความเป็นส่วนตัวของบริษัทฯ'),
-                  SizedBox(height: 16),
-                  Row(
-                    children: [
-                      Checkbox(
-                        value: dontShowAgain,
-                        onChanged: (val) {
-                          setState(() {
-                            dontShowAgain = val ?? false;
-                          });
-                        },
-                      ),
-                      Expanded(child: Text('ไม่ต้องแสดงอีกจนกว่าจะปิดแอป')),
-                    ],
-                  ),
-                ],
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () async {
-                    // ปฏิเสธ - ล้างข้อมูล user และกลับไปหน้า login
-                    final prefs = await SharedPreferences.getInstance();
-                    await prefs.setBool('userConsent', false);
-                    await prefs.remove('id');
-                    await prefs.remove('phone');
-                    await prefs.remove('token');
-                    await prefs.remove('refno');
-                    if (mounted) {
-                      Navigator.of(context).pushAndRemoveUntil(
-                        MaterialPageRoute(
-                            builder: (context) => RequestOtpLoginPage()),
-                        (Route<dynamic> route) => false,
-                      );
-                    }
-                  },
-                  child: Text('ไม่ยอมรับ', style: TextStyle(color: Colors.red)),
+      builder: (dialogContext) {
+        return AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          title: Row(
+            children: [
+              Icon(Icons.privacy_tip, color: context.bp.text, size: 28),
+              SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'นโยบายความเป็นส่วนตัว (PDPA)',
+                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18, color: context.bp.text),
                 ),
-                ElevatedButton(
-                  onPressed: () async {
-                    final prefs = await SharedPreferences.getInstance();
-                    await prefs.setBool('userConsent', true);
-                    Navigator.of(context).pop();
-                  },
-                  child: Text('ยอมรับ'),
-                ),
+              ),
+            ],
+          ),
+          // ทาง cm-api: แสดงข้อความสรุปของรุ่นที่ต้องยอมรับใหม่ (เช่น ข้อตกลงรุ่น 1.1 เรื่องรับข่าวสาร) ต่อท้าย
+          content: SingleChildScrollView(
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Text(
+                  'บริษัทฯ จะเก็บรวบรวม ใช้ และเปิดเผยข้อมูลส่วนบุคคลของท่านเพื่อวัตถุประสงค์ในการให้บริการตามที่ท่านร้องขอ โดยท่านสามารถศึกษารายละเอียดเพิ่มเติมได้ในนโยบายความเป็นส่วนตัวของบริษัทฯ'),
+              for (final (i, summary) in ConsentService.pendingSummaries.indexed) ...[
+                const SizedBox(height: 12),
+                Text(summary, key: ValueKey('pdpa_summary_$i'), style: TextStyle(color: context.bp.text)),
               ],
-            );
-          },
+              const SizedBox(height: 12),
+              // อ่านฉบับเต็ม (เปิดหน้าเว็บของ cm-api · ที่อยู่จากเซิร์ฟเวอร์ก่อน ไม่มีใช้ค่าเริ่มต้น)
+              Text('อ่านฉบับเต็ม', style: TextStyle(fontWeight: FontWeight.bold, color: context.bp.text)),
+              TextButton.icon(
+                key: const ValueKey('pdpa_read_privacy'),
+                onPressed: () => LegalLinks.open(dialogContext, LegalLinks.privacy),
+                icon: const Icon(Icons.open_in_new, size: 18),
+                label: const Text('นโยบายความเป็นส่วนตัว'),
+              ),
+              TextButton.icon(
+                key: const ValueKey('pdpa_read_terms'),
+                onPressed: () => LegalLinks.open(dialogContext, LegalLinks.terms),
+                icon: const Icon(Icons.open_in_new, size: 18),
+                label: const Text('ข้อตกลงการใช้งาน'),
+              ),
+            ]),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () async {
+                // ไม่ยอมรับ = ออกจากระบบจริง (เดิมลบแค่บางค่า เปิดแอปใหม่ก็เข้าได้เอง)
+                await const ConsentService().decline();
+                if (!mounted) return;
+                Navigator.of(context).pushAndRemoveUntil(
+                  MaterialPageRoute(builder: (context) => loginEntryPage()),
+                  (Route<dynamic> route) => false,
+                );
+              },
+              child: const Text('ไม่ยอมรับ', style: TextStyle(color: Colors.red)),
+            ),
+            ElevatedButton(
+              onPressed: () async {
+                Navigator.of(dialogContext).pop();
+                await const ConsentService().accept();
+              },
+              child: const Text('ยอมรับ'),
+            ),
+          ],
         );
       },
     );
   }
 
-  List<Map<String, dynamic>> _getFilteredAuctions(
-      List<Map<String, dynamic>> auctions) {
-    // Filter by search query if exists
-    List<Map<String, dynamic>> filteredAuctions = auctions;
-    
-    if (_searchQuery.isNotEmpty) {
-      filteredAuctions = auctions.where((auction) {
-        final title = auction['title']?.toString().toLowerCase() ?? '';
-        final searchLower = _searchQuery.toLowerCase();
-        return title.contains(searchLower);
-      }).toList();
-    }
-
-    // เพิ่มเงื่อนไขสำหรับ AS03: ถ้าหมดเวลาก่อนครบจำนวนให้ซ่อนสินค้า
-    return filteredAuctions.where((auction) {
-      final typeCode = auction['quotation_type_code']?.toString() ?? '';
-      final typeCode2 = auction['type_code']?.toString() ?? '';
-      final isAS03 = typeCode == 'AS03' || typeCode2 == 'AS03';
-      
-      if (isAS03) {
-        // ตรวจสอบว่าสินค้าครบจำนวนหรือไม่
-        final currentQuantitySold = int.tryParse(auction['current_quantity_sold']?.toString() ?? '0') ?? 0;
-        final maxQuantityAvailable = int.tryParse(auction['max_quantity_available']?.toString() ?? '0') ?? 0;
-        final isQuantityFull = currentQuantitySold >= maxQuantityAvailable && maxQuantityAvailable > 0;
-        
-        // ตรวจสอบว่าเวลาหมดหรือไม่
-        final endDate = auction['auction_end_date']?.toString() ?? auction['end_date']?.toString();
-        final isTimeExpired = _isTimeExpired(endDate);
-        
-        // ถ้าหมดเวลาก่อนครบจำนวน = ซ่อนสินค้า (ไม่แสดง)
-        if (isTimeExpired && !isQuantityFull) {
-          return false; // ซ่อนสินค้า
-        }
-        
-        // ถ้าครบจำนวน = แสดง (แต่จะแสดงว่า "สิ้นสุดการประมูล" ในหน้า detail)
-        // ถ้าหมดเวลาแต่ครบจำนวนแล้ว = แสดง (แต่จะแสดงว่า "สิ้นสุดการประมูล" ในหน้า detail)
-        return true;
-      }
-      
-      return true; // สำหรับ type อื่นๆ แสดงตามปกติ
+  List<Auction> _getFilteredAuctions(List<Auction> auctions) {
+    final query = _searchQuery.toLowerCase();
+    return auctions.where((auction) {
+      if (query.isNotEmpty && !auction.title.toLowerCase().contains(query)) return false;
+      // AS03 หมดเวลาก่อนจองครบจำนวน = ซ่อน (ครบแล้วยังแสดง หน้า detail บอกว่าสิ้นสุด)
+      if (auction.type == AuctionType.quantity && auction.hasEndedAt() && !auction.isQuantityFull) return false;
+      return true;
     }).toList();
   }
 
-  // Helper method to check if time is expired
-  bool _isTimeExpired(String? endDate) {
-    if (endDate == null || endDate.isEmpty) return false;
-    
-    try {
-      final end = DateTime.parse(endDate);
-      final now = DateTime.now();
-      return now.isAfter(end);
-    } catch (e) {
-      return false;
-    }
-  }
+  /// ลำดับเมนูบนแถบล่าง (ตรงกับ CustomBottomNavigationBar)
+  static const int _homeTab = 0;
+  static const int _addTab = 1;
+  static const int _serviceTab = 2;
+  static const int _myProductsTab = 3;
+  static const int _chatTab = 4;
+  static const int _settingsTab = 5;
 
-  Future<void> _navigateToPage(BuildContext context, Widget page) async {
-    if (mounted) {
-      await Navigator.push(
-        context,
-        MaterialPageRoute(builder: (context) => page),
-      );
-    }
-  }
+  /// แท็บแชทของแอดมินเป็นแดชบอร์ดแอดมิน (อ่านตอนแตะ หลังแถบล่างถามสิทธิ์จากเซิร์ฟเวอร์แล้ว)
+  bool _chatAsAdmin = false;
 
-  void _onItemTapped(int index) async {
-    // Reset search when home tab is tapped
-    if (index == 0) {
-      setState(() {
-        _selectedIndex = index;
+  /// เลขรอบของแท็บ "ของฉัน" และ "แชท" เปลี่ยนทุกครั้งที่เลือกแท็บ → สร้างหน้าใหม่ = โหลดรายการ/ห้องล่าสุดทุกครั้ง
+  /// (เดิมกลับมาแท็บของฉันหลังลงขายแล้วไม่เห็นสินค้าใหม่)
+  int _myProductsRound = 0;
+  int _chatRound = 0;
+
+  /// ฟอร์มลงขายสร้างครั้งแรกที่แตะแล้วเก็บไว้ (ซ่อนตอนอยู่แท็บอื่น) สลับแท็บไปมาแล้วข้อมูลที่กรอกยังอยู่
+  bool _addTabOpened = false;
+
+  final GlobalKey<ServiceProductsPageState> _serviceKey = GlobalKey<ServiceProductsPageState>();
+
+  /// ทุกเมนูบนแถบล่างเป็นแท็บในหน้าเดียวกัน แตะแล้วเนื้อหาเปลี่ยน แถบล่างอยู่ตลอด ไม่เปิดหน้าใหม่
+  /// (เดิม ลงขาย/บริการ/แชท/ตั้งค่า เปิดหน้าใหม่ แถบล่างหาย · รายงานไล่ใช้แอป)
+  Future<void> _onItemTapped(int index) async {
+    if (index == _chatTab) {
+      final asAdmin = await UserDataManager.isAdmin();
+      if (!mounted) return;
+      _chatAsAdmin = asAdmin;
+    }
+    setState(() {
+      if (index == _homeTab) {
+        // แตะหน้าแรก = ล้างการค้นหา
         _searchQuery = '';
         _searchController.clear();
         _isSearching = false;
-      });
-    } else if (index == 5) {
-      // Settings tab
-      await _navigateToPage(context, SettingPage());
-      setState(() => _selectedIndex = 0); // Reset index after returning
-    } else {
-      // Keep current index for other tabs
-      setState(() {
-        _selectedIndex = 0; // Always stay on home tab
-      });
+      }
+      if (index == _addTab) _addTabOpened = true;
+      if (index == _myProductsTab) _myProductsRound++;
+      if (index == _chatTab) _chatRound++;
+      _selectedIndex = index;
+    });
+  }
+
+  /// ลงขายสำเร็จ → ไปแท็บ "ของฉัน" (โหลดรายการใหม่) ให้เห็นสินค้าที่เพิ่งลงซึ่งรออนุมัติ
+  void _afterAddAuction() => _onItemTapped(_myProductsTab);
+
+  /// ปุ่มย้อนกลับของ Android ตอนอยู่แท็บอื่น: หน้าบริการในหน้าหมวดกลับหน้ารวมก่อน ที่เหลือกลับแท็บหน้าแรก (ไม่ปิดแอป)
+  void _onSystemBack() {
+    if (_selectedIndex == _serviceTab && (_serviceKey.currentState?.handleBack() ?? false)) return;
+    _onItemTapped(_homeTab);
+  }
+
+  /// เนื้อหาของแท็บที่เลือก (ยกเว้นหน้าแรกและลงขาย ซึ่งสร้างใน build)
+  Widget _tabPage(int index) {
+    switch (index) {
+      case _serviceTab:
+        return ServiceProductsPage(key: _serviceKey, embedded: true);
+      case _myProductsTab:
+        return MyProductsPage(key: ValueKey('my-products-$_myProductsRound'), embedded: true);
+      case _chatTab:
+        return _chatAsAdmin
+            ? AdminDashboard(key: ValueKey('admin-$_chatRound'), embedded: true)
+            : ChatPage(key: ValueKey('chat-$_chatRound'), embedded: true);
+      case _settingsTab:
+        return const SettingPage(embedded: true);
+      default:
+        return const SizedBox.shrink();
     }
   }
 
@@ -377,475 +299,6 @@ class _HomeScreenState extends State<HomeScreen> {
     });
   }
 
-  Future<void> _openPlayStore() async {
-    final url = Uri.parse('https://play.google.com/store/apps/details?id=com.cloudmate.th.e_auction');
-    if (await canLaunchUrl(url)) {
-      await launchUrl(url, mode: LaunchMode.externalApplication);
-    } else {
-      // Show error message if URL cannot be launched
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('ไม่สามารถเปิด Play Store ได้'),
-            backgroundColor: Colors.red,
-          ),
-        );
-      }
-    }
-  }
-
-  Future<void> _openLineOA() async {
-    const lineUrl = 'https://line.me/R/ti/p/@770psqfc';
-    final Uri uri = Uri.parse(lineUrl);
-
-    try {
-      if (await canLaunchUrl(uri)) {
-        await launchUrl(uri, mode: LaunchMode.externalApplication);
-      } else {
-        const lineAppUrl = 'line://ti/p/@770psqfc';
-        final Uri lineAppUri = Uri.parse(lineAppUrl);
-        if (await canLaunchUrl(lineAppUri)) {
-          await launchUrl(lineAppUri);
-        } else {
-          throw Exception('ไม่สามารถเปิด Line ได้');
-        }
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('ไม่สามารถเปิด Line ได้: $e'),
-            backgroundColor: Colors.red,
-          ),
-        );
-      }
-    }
-  }
-
-  void _showStaffContactDialog(BuildContext context) {
-    showDialog(
-      context: context,
-      builder: (BuildContext context) {
-        return AlertDialog(
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-          ),
-          title: Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: Colors.blue[100],
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Icon(
-                  Icons.admin_panel_settings,
-                  color: Colors.blue[700],
-                  size: 24,
-                ),
-              ),
-              const SizedBox(width: 12),
-              const Text(
-                'ติดต่อเจ้าหน้าที่',
-                style: TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-            ],
-          ),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'หากมีปัญหาในการใช้งานหรือต้องการความช่วยเหลือ กรุณาติดต่อเจ้าหน้าที่ได้ที่:',
-                style: TextStyle(
-                  fontSize: 14,
-                  color: Colors.grey[600],
-                ),
-              ),
-              const SizedBox(height: 16),
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: Colors.blue[50],
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: Colors.blue[200]!),
-                ),
-                child: Row(
-                  children: [
-                    Icon(
-                      Icons.email,
-                      color: Colors.blue[700],
-                      size: 20,
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'อีเมลล์:',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: Colors.grey[600],
-                              fontWeight: FontWeight.w500,
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            'sale@cloudmate-th.com',
-                            style: TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.bold,
-                              color: Colors.blue[700],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 12),
-              GestureDetector(
-                onTap: _openLineOA,
-                child: Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: Colors.green[50],
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: Colors.green[200]!),
-                  ),
-                  child: Row(
-                    children: [
-                      Icon(
-                        Icons.chat,
-                        color: Colors.green[700],
-                        size: 20,
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Line OA:',
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: Colors.grey[600],
-                                fontWeight: FontWeight.w500,
-                              ),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              '@770psqfc',
-                              style: TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.bold,
-                                color: Colors.green[700],
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      Icon(
-                        Icons.open_in_new,
-                        color: Colors.green[700],
-                        size: 16,
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(height: 12),
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: Colors.orange[50],
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: Colors.orange[200]!),
-                ),
-                child: Row(
-                  children: [
-                    Icon(
-                      Icons.access_time,
-                      color: Colors.orange[700],
-                      size: 20,
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'เวลาตอบกลับ:',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: Colors.grey[600],
-                              fontWeight: FontWeight.w500,
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            '24 ชั่วโมง',
-                            style: TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.bold,
-                              color: Colors.orange[700],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () {
-                Navigator.of(context).pop();
-              },
-              child: Text(
-                'ปิด',
-                style: TextStyle(
-                  color: Colors.grey[600],
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-            ),
-          ],
-        );
-      },
-    );
-  }
-
-  Widget _buildSearchField() {
-    return TextField(
-      controller: _searchController,
-      autofocus: true,
-      decoration: InputDecoration(
-        hintText: 'ค้นหาจากชื่อสินค้า...',
-        hintStyle: TextStyle(color: Colors.grey[400]),
-        border: InputBorder.none,
-        contentPadding: EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      ),
-      style: TextStyle(color: Colors.black, fontSize: 16),
-      onChanged: _handleSearch,
-      textInputAction: TextInputAction.search,
-    );
-  }
-
-  Widget _buildErrorCard(String message) {
-    return Container(
-      width: double.infinity,
-      margin: const EdgeInsets.symmetric(horizontal: 16),
-      child: Card(
-        elevation: 3,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        child: Container(
-          height: 200,
-          padding: EdgeInsets.all(16),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(Icons.error_outline, color: Colors.red, size: 32),
-              SizedBox(height: 8),
-              Text(
-                message,
-                textAlign: TextAlign.center,
-                style: TextStyle(color: Colors.red, fontSize: 12),
-              ),
-              SizedBox(height: 8),
-              ElevatedButton(
-                onPressed: _refreshData,
-                child: Text('ลองใหม่', style: TextStyle(fontSize: 12)),
-                style: ElevatedButton.styleFrom(
-                  padding: EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildEmptyCard(String message) {
-    return Container(
-      width: double.infinity,
-      margin: const EdgeInsets.symmetric(horizontal: 16),
-      child: Card(
-        elevation: 3,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        child: Container(
-          height: 200,
-          padding: EdgeInsets.all(16),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(Icons.inbox_outlined, color: Colors.grey, size: 32),
-              SizedBox(height: 8),
-              Text(
-                message,
-                textAlign: TextAlign.center,
-                style: TextStyle(color: Colors.grey, fontSize: 12),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-
-
-  // Helper method to parse date time
-  DateTime? _parseDateTime(dynamic dateTimeValue) {
-
-    
-    if (dateTimeValue == null) {
-
-      return null;
-    }
-    
-    if (dateTimeValue is DateTime) {
-
-      return dateTimeValue;
-    } else if (dateTimeValue is String) {
-      try {
-        final parsed = DateTime.parse(dateTimeValue);
-
-        return parsed;
-      } catch (e) {
-
-        return null;
-      }
-    }
-    
-  
-    return null;
-  }
-
-  Widget _buildAuctionImage(String? imagePath) {
-    if (imagePath == null || imagePath.isEmpty) {
-      return Container(
-        color: Colors.grey[200],
-        child: Center(
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(
-                Icons.image_not_supported,
-                size: 32,
-                color: Colors.grey[400],
-              ),
-              SizedBox(height: 4),
-              Text(
-                'ไม่มีรูปภาพ',
-                style: TextStyle(
-                  color: Colors.grey[600],
-                  fontSize: 10,
-                ),
-              ),
-            ],
-          ),
-        ),
-      );
-    }
-
-    // รูปจาก asset ในโปรเจกต์ (เช่น noimage)
-    final isNetworkUrl = imagePath.startsWith('http://') || imagePath.startsWith('https://');
-    if (!isNetworkUrl) {
-      return Image.asset(
-        imagePath,
-        fit: BoxFit.cover,
-        errorBuilder: (context, error, stackTrace) => _buildImageErrorPlaceholder(),
-      );
-    }
-
-    // รูปจากเน็ต ใช้ cache เพื่อโหลดเร็วขึ้นครั้งถัดไป
-    return CachedNetworkImage(
-      imageUrl: imagePath,
-      fit: BoxFit.cover,
-      placeholder: (context, url) => Container(
-        color: Colors.grey[200],
-        child: Center(
-          child: SizedBox(
-            width: 24,
-            height: 24,
-            child: CircularProgressIndicator(strokeWidth: 2),
-          ),
-        ),
-      ),
-      errorWidget: (context, url, error) => _buildImageErrorPlaceholder(),
-      fadeInDuration: const Duration(milliseconds: 200),
-    );
-  }
-
-  Widget _buildImageErrorPlaceholder() {
-    return Container(
-      color: Colors.grey[200],
-      child: Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(Icons.broken_image, size: 32, color: Colors.grey[400]),
-            SizedBox(height: 4),
-            Text(
-              'ไม่สามารถโหลดรูปภาพ',
-              style: TextStyle(color: Colors.grey[600], fontSize: 10),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildFeedTab(int index, String label) {
-    final selected = _feedIndex == index;
-    final color = context.customTheme.primaryColor;
-    return Expanded(
-      child: InkWell(
-        onTap: () => setState(() => _feedIndex = index),
-        child: Container(
-          alignment: Alignment.center,
-          padding: const EdgeInsets.symmetric(vertical: 10),
-          decoration: BoxDecoration(
-            border: Border(
-              bottom: BorderSide(
-                color: selected ? color : Colors.transparent,
-                width: 2,
-              ),
-            ),
-          ),
-          child: Text(
-            label,
-            style: TextStyle(
-              fontSize: 15,
-              fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-              color: selected ? color : Colors.grey[600],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  bool _feedLoading() {
-    return _feedIndex == 0 ? _isLoadingCurrent : _isLoadingUpcoming;
-  }
-
-  List<Map<String, dynamic>> _feedItems(
-    List<Map<String, dynamic>> current,
-    List<Map<String, dynamic>> upcoming,
-  ) {
-    return _feedIndex == 0 ? current : upcoming;
-  }
-
   @override
   Widget build(BuildContext context) {
     final filteredCurrentAuctions = _getFilteredAuctions(_currentAuctions);
@@ -853,107 +306,81 @@ class _HomeScreenState extends State<HomeScreen> {
     
  
 
-    return Scaffold(
-      appBar: AppBar(
-        backgroundColor: Colors.white,
+    final onHome = _selectedIndex == _homeTab;
+
+    // ปุ่มย้อนกลับของ Android ตอนอยู่แท็บอื่นกลับแท็บหน้าแรก ไม่ปิดแอป
+    return PopScope(
+      canPop: onHome,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && !onHome) _onSystemBack();
+      },
+      child: Scaffold(
+      // แท็บอื่นมีแถบหัวของตัวเอง
+      appBar: !onHome ? null : AppBar(
         elevation: 0,
         title: _isSearching
             ? _buildSearchField()
             : Text(
-                AppTheme.getAppTitle(AppTheme.currentClient),
+                AppTheme.appTitle,
                 style: TextStyle(
                   fontSize: 24,
                   fontWeight: FontWeight.bold,
-                  color: Colors.black,
+                  color: context.bp.onHeader,
                 ),
               ),
         actions: [
-          // Coupon Icon with Badge
-          // Stack(
-          //   children: [
-          //     IconButton(
-          //       icon: Icon(Icons.local_offer, color: Colors.black),
-          //       onPressed: () {
-          //         Navigator.push(
-          //           context,
-          //           MaterialPageRoute(
-          //             builder: (context) => const MyCouponsPage(),
-          //           ),
-          //         ).then((_) {
-          //           // Reload coupon count when returning from coupon page
-          //           _loadCouponCount();
-          //         });
-          //       },
-          //       tooltip: 'คูปองของฉัน',
-          //     ),
-          //     if (_activeCouponCount > 0)
-          //       Positioned(
-          //         right: 8,
-          //         top: 8,
-          //         child: Container(
-          //           padding: const EdgeInsets.all(4),
-          //           decoration: BoxDecoration(
-          //             color: Colors.orange,
-          //             borderRadius: BorderRadius.circular(10),
-          //           ),
-          //           constraints: const BoxConstraints(
-          //             minWidth: 18,
-          //             minHeight: 18,
-          //           ),
-          //           child: Text(
-          //             _activeCouponCount > 99 ? '99+' : '$_activeCouponCount',
-          //             style: const TextStyle(
-          //               color: Colors.white,
-          //               fontSize: 10,
-          //               fontWeight: FontWeight.bold,
-          //             ),
-          //             textAlign: TextAlign.center,
-          //           ),
-          //         ),
-          //       ),
-          //   ],
-          // ),
-          if (Platform.isAndroid)
-            Container(
-              margin: EdgeInsets.only(right: 8),
-              decoration: BoxDecoration(
-                gradient: const LinearGradient(
-                  colors: [Color(0xFF01875F), Color(0xFF00C851)],
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
+          // กระดิ่งกล่องแจ้งเตือนพร้อมตัวเลขที่ยังไม่อ่าน (ทาง cm-api เท่านั้น · ทางเดิมไม่มีระบบนี้)
+          if (CmApi.enabled && !_isSearching) const NotificationBell(),
+          // ไอคอนคูปองพร้อมตัวเลขที่ใช้ได้ (ข้อ T6 · ทาง cm-api เท่านั้น · ทางเดิมไม่มีระบบคูปองจึงไม่แสดง)
+          // ตอนค้นหาซ่อนปุ่มอื่นเหลือแค่ปุ่มปิด ให้ช่องพิมพ์กว้างเต็มแถบหัว
+          if (CmApi.enabled && !_isSearching)
+            Stack(
+              alignment: Alignment.center,
+              children: [
+                IconButton(
+                  icon: Icon(Icons.local_offer, color: context.bp.onHeader),
+                  onPressed: _openCoupons,
+                  tooltip: 'คูปองของฉัน',
                 ),
-                borderRadius: BorderRadius.circular(15),
-              ),
-              child: Material(
-                color: Colors.transparent,
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(15),
-                  onTap: _openPlayStore,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Image.asset(
-                          'assets/images/google-play.png',
-                          width: 16,
-                          height: 16,
-                        ),
-                        const SizedBox(width: 4),
-                        const Text(
-                          'ให้คะแนนแอพนี้',
+                if (_activeCouponCount > 0)
+                  Positioned(
+                    right: 6,
+                    top: 6,
+                    child: IgnorePointer(
+                      child: Container(
+                        key: const ValueKey('coupon-badge'),
+                        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                        decoration: BoxDecoration(color: context.bp.accent, borderRadius: BorderRadius.circular(10)),
+                        constraints: const BoxConstraints(minWidth: 18, minHeight: 18),
+                        child: Text(
+                          _activeCouponCount > 99 ? '99+' : '$_activeCouponCount',
                           style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 14,
-                            fontWeight: FontWeight.w600,
+                            color: ThemeData.estimateBrightnessForColor(context.bp.accent) == Brightness.dark ? Colors.white : Colors.black,
+                            fontSize: 10,
+                            fontWeight: FontWeight.bold,
                           ),
+                          textAlign: TextAlign.center,
                         ),
-                      ],
+                      ),
                     ),
                   ),
+              ],
+            ),
+          // ให้คะแนนแอป (Android) ปุ่มวงกลมแบบเดียวกับปุ่มติดต่อเจ้าหน้าที่ สีตามธีม · ซ่อนตอนค้นหาให้ช่องพิมพ์กว้างพอ (รายงานไล่ใช้แอปข้อ 3)
+          if (Platform.isAndroid && !_isSearching)
+            IconButton(
+              onPressed: _openPlayStore,
+              tooltip: 'ให้คะแนนแอพนี้',
+              icon: Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: context.bp.onHeader.withValues(alpha: .12),
+                  borderRadius: BorderRadius.circular(20),
                 ),
+                child: Icon(Icons.star_outline_rounded, color: context.bp.onHeader, size: 20),
               ),
             ),
+          if (!_isSearching)
           IconButton(
             onPressed: () {
               _showStaffContactDialog(context);
@@ -961,12 +388,12 @@ class _HomeScreenState extends State<HomeScreen> {
             icon: Container(
               padding: const EdgeInsets.all(8),
               decoration: BoxDecoration(
-                color: Colors.blue[100],
+                color: context.bp.onHeader.withValues(alpha: .12),
                 borderRadius: BorderRadius.circular(20),
               ),
               child: Icon(
                 Icons.headset_mic,
-                color: Colors.blue[700],
+                color: context.bp.onHeader,
                 size: 20,
               ),
             ),
@@ -975,28 +402,45 @@ class _HomeScreenState extends State<HomeScreen> {
           IconButton(
             icon: Icon(
               _isSearching ? Icons.close : Icons.search,
-              color: Colors.black,
+              color: context.bp.onHeader,
             ),
             onPressed: _toggleSearch,
           ),
         ],
       ),
-      extendBody: true,
-      body: RefreshIndicator(
+      // หน้าแรกให้รายการเลื่อนลอดใต้แถบล่าง · แท็บอื่น (ฟอร์มลงขาย ช่องพิมพ์แชท) วางเนื้อหาเหนือแถบล่าง
+      // ตอนคีย์บอร์ดขึ้น เนื้อหาหดเหลือเหนือคีย์บอร์ด แถบล่างอยู่ใต้คีย์บอร์ด จึงไม่บังช่องกรอก/ปุ่มส่ง
+      extendBody: onHome,
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          // ฟอร์มลงขายเก็บไว้ตลอด (Offstage = ไม่วาด ไม่รับการแตะ ไม่นับในการค้นหาของ test) ข้อมูลที่กรอกไม่หาย
+          if (_addTabOpened)
+            Offstage(
+              offstage: _selectedIndex != _addTab,
+              child: TickerMode(
+                enabled: _selectedIndex == _addTab,
+                child: AddAuctionPage(embedded: true, onSubmitted: _afterAddAuction),
+              ),
+            ),
+          if (!onHome && _selectedIndex != _addTab) _tabPage(_selectedIndex),
+          if (onHome) RefreshIndicator(
         onRefresh: _refreshData,
         child: SingleChildScrollView(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              // แจ้งเตือนถูกปิด พร้อมปุ่มไป Settings (ข้อ N1)
+              const NotificationOffBanner(),
               // Disclaimer Banner
               Container(
                 width: double.infinity,
-                color: Colors.white,
+                color: context.bp.surface,
                 height: 36,
                 child: Row(
                   children: [
                     SizedBox(width: 8),
-                    Icon(Icons.info_outline, color: Colors.black, size: 20),
+                    Icon(Icons.info_outline, color: context.bp.text, size: 20),
                     SizedBox(width: 8),
                     Expanded(
                       child: MarqueeRunner(
@@ -1005,7 +449,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           '• คำตัดสินของคณะกรรมการหรือผู้แทนบริษัทฯ ถือเป็นที่สิ้นสุด   '
                           '• บริษัทฯ ไม่รับผิดชอบต่อความเสียหายหรือข้อพิพาทที่อาจเกิดขึ้นหลังจากการส่งมอบสินค้า',
                           style: TextStyle(
-                              color: Colors.grey,
+                              color: context.bp.muted,
                               fontWeight: FontWeight.w600,
                               fontSize: 14),
                           maxLines: 1,
@@ -1027,7 +471,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     'ผลการค้นหาสำหรับ "$_searchQuery"',
                     style: TextStyle(
                       fontSize: 16,
-                      color: Colors.grey[600],
+                      color: context.bp.muted,
                       fontStyle: FontStyle.italic,
                     ),
                   ),
@@ -1052,9 +496,13 @@ class _HomeScreenState extends State<HomeScreen> {
                       : _feedItems(filteredCurrentAuctions, filteredUpcomingAuctions)
                               .isEmpty
                           ? _buildEmptyCard(
-                              _feedIndex == 0
-                                  ? 'ไม่มีรายการประมูลปัจจุบัน'
-                                  : 'ไม่มีรายการประมูลที่กำลังจะมาถึง',
+                              // ค้นหาแล้วไม่เจอ บอกตรงๆ (เดิมขึ้นว่าไม่มีรายการประมูล · รายงานไล่ใช้แอปข้อ 9)
+                              _searchQuery.trim().isNotEmpty
+                                  ? 'ไม่พบผลการค้นหา "${_searchQuery.trim()}"\nลองค้นด้วยคำอื่น หรือดูอีกแท็บ'
+                                  : _feedIndex == 0
+                                      ? 'ไม่มีรายการประมูลปัจจุบัน'
+                                      : 'ไม่มีรายการประมูลที่กำลังจะมาถึง',
+                              icon: _searchQuery.trim().isNotEmpty ? Icons.search_off : Icons.inbox_outlined,
                             )
                           : GridView.builder(
                               shrinkWrap: true,
@@ -1076,9 +524,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                   filteredCurrentAuctions,
                                   filteredUpcomingAuctions,
                                 );
-                                return CurrentAuctionCard(
-                                  auctionData: items[index],
-                                );
+                                return CurrentAuctionCard(auction: items[index]);
                               },
                             ),
               const SizedBox(height: 96),
@@ -1086,10 +532,13 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         ),
       ),
+        ],
+      ),
       bottomNavigationBar: CustomBottomNavigationBar(
         currentIndex: _selectedIndex,
         onItemTapped: _onItemTapped,
       ),
+    ),
     );
   }
 }

@@ -1,4 +1,5 @@
 import 'package:e_auction/models/technician_profile.dart';
+import 'package:e_auction/theme/bid_palette.dart';
 import 'package:e_auction/views/first_page/service_page/technician_image.dart';
 import 'package:e_auction/services/technician_profile_store.dart';
 import 'package:e_auction/utils/format.dart';
@@ -63,11 +64,9 @@ class _TechnicianApprovalPageState extends State<TechnicianApprovalPage>
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: Colors.grey[50],
+      backgroundColor: context.bp.bg,
       appBar: AppBar(
         title: const Text('อนุมัติช่าง'),
-        backgroundColor: Colors.white,
-        foregroundColor: Colors.black,
         elevation: 0,
         actions: [
           IconButton(onPressed: _load, icon: const Icon(Icons.refresh)),
@@ -76,10 +75,10 @@ class _TechnicianApprovalPageState extends State<TechnicianApprovalPage>
       body: Column(
         children: [
           Material(
-            color: Colors.white,
+            color: context.bp.surface,
             child: TabBar(
               controller: _tabController,
-              labelColor: Colors.black,
+              labelColor: context.bp.text,
               tabs: [
                 Tab(text: 'รออนุมัติ (${_byStatus(0).length})'),
                 Tab(text: 'อนุมัติแล้ว (${_byStatus(1).length})'),
@@ -117,7 +116,7 @@ class _TechnicianApprovalPageState extends State<TechnicianApprovalPage>
       itemBuilder: (context, index) {
         final profile = profiles[index];
         return Material(
-          color: Colors.white,
+          color: context.bp.surface,
           borderRadius: BorderRadius.circular(8),
           child: ListTile(
             title: Text(profile.displayName),
@@ -209,11 +208,9 @@ class _TechnicianDetailPageState extends State<_TechnicianDetailPage> {
   Widget build(BuildContext context) {
     final comment = _profile.reviewComment?.trim();
     return Scaffold(
-      backgroundColor: Colors.grey[50],
+      backgroundColor: context.bp.bg,
       appBar: AppBar(
         title: Text(_profile.displayName),
-        backgroundColor: Colors.white,
-        foregroundColor: Colors.black,
         elevation: 0,
       ),
       body: ListView(

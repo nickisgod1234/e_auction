@@ -1,10 +1,12 @@
+import 'package:e_auction/services/technician_cm.dart';
+import 'package:e_auction/core/api_client.dart';
+import 'package:e_auction/core/cm_api.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:e_auction/models/service_job.dart';
 import 'package:e_auction/views/config/config_prod.dart';
-import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// ประกาศจ้างและราคาที่ช่างเสนออยู่ที่ ERP-Cloudmate
@@ -14,6 +16,11 @@ class ServiceJobStore {
   static const Duration _timeout = Duration(seconds: 30);
 
   static Future<List<ServiceJob>> loadJobs() async {
+    if (CmApi.enabled) {
+      final jobs = (await TechnicianCm.jobs()).map(ServiceJob.fromJson).toList();
+      jobs.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+      return jobs;
+    }
     await _migrateLocal();
     final data = await _post({'action': 'jobs'});
     if (data is! List) return [];
@@ -26,6 +33,11 @@ class ServiceJobStore {
   }
 
   static Future<List<ServiceQuote>> quotesFor(String jobId) async {
+    if (CmApi.enabled) {
+      final quotes = (await TechnicianCm.quotes(jobId)).map(ServiceQuote.fromJson).toList();
+      quotes.sort((a, b) => a.price.compareTo(b.price));
+      return quotes;
+    }
     final data = await _post({
       'action': 'quotes',
       'job_id': jobId,
@@ -48,6 +60,16 @@ class ServiceJobStore {
     required String area,
     double? budget,
   }) async {
+    if (CmApi.enabled) {
+      // เจ้าของงานมาจาก token
+      return ServiceJob.fromJson(await TechnicianCm.createJob({
+        'skill': skill,
+        'title': title.trim(),
+        'detail': detail.trim(),
+        'area': area.trim(),
+        if (budget != null) 'budget': budget,
+      }));
+    }
     final data = await _post({
       'action': 'create_job',
       'owner_id': ownerId,
@@ -71,6 +93,10 @@ class ServiceJobStore {
     required double price,
     required String note,
   }) async {
+    if (CmApi.enabled) {
+      final q = await TechnicianCm.submitQuote(jobId, price, note.trim());
+      return ServiceQuote.fromJson({...q, 'technicianOwnerId': technicianOwnerId, 'technicianName': technicianName});
+    }
     final data = await _post({
       'action': 'submit_quote',
       'job_id': jobId,
@@ -90,6 +116,7 @@ class ServiceJobStore {
     required String ownerId,
     required String quoteId,
   }) async {
+    if (CmApi.enabled) return ServiceJob.fromJson(await TechnicianCm.award(jobId, quoteId));
     final data = await _post({
       'action': 'award_job',
       'job_id': jobId,
@@ -177,7 +204,7 @@ class ServiceJobStore {
 
   static Future<dynamic> _post(Map<String, dynamic> body) async {
     try {
-      final response = await http
+      final response = await ApiClient.instance.raw
           .post(
             Uri.parse(Config.technicianApiUrl),
             headers: {'Content-Type': 'application/json; charset=UTF-8'},

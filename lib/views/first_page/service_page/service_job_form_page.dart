@@ -1,4 +1,5 @@
 import 'package:e_auction/models/technician_profile.dart';
+import 'package:e_auction/theme/bid_palette.dart';
 import 'package:e_auction/services/service_job_store.dart';
 import 'package:e_auction/theme/app_theme.dart';
 import 'package:e_auction/utils/user_data_manager.dart';
@@ -6,7 +7,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 class ServiceJobFormPage extends StatefulWidget {
-  const ServiceJobFormPage({super.key});
+  const ServiceJobFormPage({super.key, this.initialSkill, this.initialTitle});
+
+  /// หมวดช่างที่เลือกไว้ให้ (เปิดจากหน้าหมวดที่ยังไม่มีช่าง)
+  final String? initialSkill;
+
+  /// ชื่องานที่กรอกไว้ให้ เช่น ล้างแอร์
+  final String? initialTitle;
 
   @override
   State<ServiceJobFormPage> createState() => _ServiceJobFormPageState();
@@ -19,6 +26,13 @@ class _ServiceJobFormPageState extends State<ServiceJobFormPage> {
   final _budgetController = TextEditingController();
   String? _skill;
   bool _isSaving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _skill = widget.initialSkill;
+    _titleController.text = widget.initialTitle ?? '';
+  }
 
   @override
   void dispose() {
@@ -80,14 +94,12 @@ class _ServiceJobFormPageState extends State<ServiceJobFormPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: Colors.grey[50],
+      backgroundColor: context.bp.bg,
       appBar: AppBar(
         title: const Text(
           'ประกาศจ้างช่าง',
           style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
         ),
-        backgroundColor: Colors.white,
-        foregroundColor: Colors.black,
         elevation: 0,
       ),
       body: ListView(
@@ -124,11 +136,7 @@ class _ServiceJobFormPageState extends State<ServiceJobFormPage> {
           const SizedBox(height: 20),
           FilledButton(
             onPressed: _isSaving ? null : _submit,
-            style: FilledButton.styleFrom(
-              backgroundColor: context.customTheme.primaryColor,
-              foregroundColor: Colors.white,
-              minimumSize: const Size.fromHeight(48),
-            ),
+            style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
             child: Text(_isSaving ? 'กำลังประกาศ...' : 'ประกาศให้ช่างเสนอราคา'),
           ),
         ],
@@ -147,13 +155,8 @@ class _ServiceJobFormPageState extends State<ServiceJobFormPage> {
       controller: controller,
       keyboardType: keyboard,
       inputFormatters: formats,
-      decoration: InputDecoration(
-        labelText: label,
-        hintText: hint,
-        filled: true,
-        fillColor: Colors.white,
-        border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-      ),
+      // กรอบ/พื้นมาจาก InputDecorationTheme ของธีม ให้เหมือนช่องกรอกหน้าอื่น
+      decoration: InputDecoration(labelText: label, hintText: hint),
     );
   }
 }

@@ -1,7 +1,11 @@
+import 'package:e_auction/models/winner.dart';
+import 'package:e_auction/theme/theme_controller.dart';
+import 'package:e_auction/theme/bid_palette.dart';
 import 'package:flutter/material.dart';
+import 'package:e_auction/core/app_log.dart';
 import 'package:cached_network_image/cached_network_image.dart';
-import 'package:intl/intl.dart';
 import 'package:e_auction/utils/format.dart';
+import 'package:e_auction/views/first_page/widgets/image_cache_size.dart';
 
 class DetailCompleted extends StatelessWidget {
   final Map<String, dynamic> auctionData;
@@ -10,17 +14,6 @@ class DetailCompleted extends StatelessWidget {
     super.key,
     required this.auctionData,
   });
-
-  // Helper method to get final price as int
-  int _getFinalPriceAsInt() {
-    final finalPriceRaw = auctionData['finalPrice'];
-    if (finalPriceRaw is double) {
-      return finalPriceRaw.round();
-    } else if (finalPriceRaw is int) {
-      return finalPriceRaw;
-    }
-    return 0; // default value
-  }
 
   // Helper method to get starting price as int
   int _getStartingPriceAsInt() {
@@ -40,7 +33,9 @@ class DetailCompleted extends StatelessWidget {
     }
     if (imagePath.startsWith('http://') || imagePath.startsWith('https://')) {
       return CachedNetworkImage(
+
         imageUrl: imagePath,
+        memCacheWidth: imageCacheWidth(),
         fit: BoxFit.cover,
         placeholder: (context, url) => _imagePlaceholder(),
         errorWidget: (context, url, error) => _imagePlaceholder(),
@@ -53,67 +48,31 @@ class DetailCompleted extends StatelessWidget {
 
   Widget _imagePlaceholder() {
     return Container(
-      color: Colors.grey[200],
+      color: activePalette.surfaceAlt,
       child: Center(
-        child: Icon(Icons.image_not_supported, color: Colors.grey[600], size: 48),
+        child: Icon(Icons.image_not_supported, color: activePalette.muted, size: 48),
       ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    print('auctionData: $auctionData'); // เพิ่มบรรทัดนี้
+    AppLog.d('auctionData: $auctionData'); // เพิ่มบรรทัดนี้
     // Fallback helpers
+    // ผู้ชนะ / ราคา / วันจบ อ่านผ่าน model (T5 · เดิมไล่หาหลายคีย์ในหน้านี้)
+    final winner = Winner.fromApp(auctionData);
     String getFinalPrice() {
-      final price = auctionData['currentPrice'] ?? auctionData['finalPrice'] ?? auctionData['final_price'] ?? auctionData['winnerPrice'] ?? auctionData['winner_price'] ?? auctionData['price'] ?? null;
-      if (price != null) {
-        return Format.formatCurrency(price);
-      }
-      return '-';
+      final price = winner.finalPrice;
+      return price == null ? '-' : Format.formatCurrency(price);
     }
-   String getWinnerName() {
-      if (auctionData['winner'] != null && auctionData['winner'].toString().isNotEmpty) {
-        return auctionData['winner'];
-      }
-      if (auctionData['winnerName'] != null && auctionData['winnerName'].toString().isNotEmpty) {
-        return auctionData['winnerName'];
-      }
-      if (auctionData['winner_name'] != null && auctionData['winner_name'].toString().isNotEmpty) {
-        return auctionData['winner_name'];
-      }
-      if (auctionData['winner_firstname'] != null && auctionData['winner_lastname'] != null) {
-        final first = auctionData['winner_firstname'].toString();
-        final last = auctionData['winner_lastname'].toString();
-        if (first.isNotEmpty || last.isNotEmpty) {
-          return (first + ' ' + last).trim();
-        }
-      }
-      return '-';
-    }
-    
-    String getWinnerPhone() {
-      final phone = auctionData['winner_phone'] ?? auctionData['winnerPhone'] ?? auctionData['phone'] ?? null;
-      if (phone != null && phone.toString().isNotEmpty) {
-        final phoneStr = phone.toString();
-        if (phoneStr.length >= 4) {
-          // ซ่อน 4 ตัวสุดท้ายเป็น xxxx
-          final visiblePart = phoneStr.substring(0, phoneStr.length - 4);
-          return '$visiblePart xxxx';
-        }
-        return phoneStr;
-      }
-      return '-';
-    }
-    String getCompletedDate() {
-      return auctionData['auction_end_date'] ?? auctionData['completedDate'] ?? auctionData['completed_date'] ?? auctionData['endDate'] ?? auctionData['end_date'] ?? '-';
-    }
+    String getWinnerName() => winner.winnerName.isEmpty ? '-' : winner.winnerName;
+    String getWinnerPhone() => winner.maskedPhone.isEmpty ? '-' : winner.maskedPhone;
+    String getCompletedDate() => winner.completedText.isEmpty ? '-' : winner.completedText;
 
         return Scaffold(
       resizeToAvoidBottomInset: false,
       appBar: AppBar(
         title: Text('รายละเอียดการประมูล'),
-          foregroundColor: Colors.black,
-        backgroundColor: Colors.white,
         elevation: 0,
       ),
       body: SingleChildScrollView(
@@ -151,7 +110,7 @@ class DetailCompleted extends StatelessWidget {
                   Container(
                     padding: EdgeInsets.all(16),
                     decoration: BoxDecoration(
-                      color: Colors.grey[100],
+                      color: context.bp.bg,
                       borderRadius: BorderRadius.circular(12),
                     ),
                     child: Column(
@@ -165,13 +124,15 @@ class DetailCompleted extends StatelessWidget {
                           ),
                         ),
                         SizedBox(height: 12),
-                        _buildDetailRow('ราคาสุดท้าย', getFinalPrice()),
-                        _buildDetailRow('ราคาเริ่มต้น',
-                            '${Format.formatCurrency(_getStartingPriceAsInt())}'),
-                        _buildDetailRow('จำนวนการประมูล',
-                            '${auctionData['bidCount'] ?? 0} รายการ'),
-                        _buildDetailRow('ผู้ชนะการประมูล', getWinnerName()),
-                        _buildDetailRow('เบอร์โทรศัพท์', getWinnerPhone()),
+                        if (winner.isAs03) ..._as03Rows(winner, getFinalPrice()) else ...[
+                          _buildDetailRow('ราคาสุดท้าย', getFinalPrice()),
+                          _buildDetailRow('ราคาเริ่มต้น',
+                              Format.formatCurrency(_getStartingPriceAsInt())),
+                          _buildDetailRow('จำนวนการประมูล',
+                              '${auctionData['bidCount'] ?? 0} รายการ'),
+                          _buildDetailRow('ผู้ชนะการประมูล', getWinnerName()),
+                          _buildDetailRow('เบอร์โทรศัพท์', getWinnerPhone()),
+                        ],
                         _buildDetailRow('วันที่เสร็จสิ้น', getCompletedDate()),
                       ],
                     ),
@@ -191,7 +152,7 @@ class DetailCompleted extends StatelessWidget {
                     auctionData['description'] ?? 'ไม่มีรายละเอียดสินค้า',
                     style: TextStyle(
                       fontSize: 16,
-                      color: Colors.grey[600],
+                      color: context.bp.muted,
                     ),
                   ),
                 ],
@@ -201,6 +162,23 @@ class DetailCompleted extends StatelessWidget {
         ),
       ),
     );
+  }
+
+  /// AS03 (ประมูลแบบลดจำนวน): ผู้จองทุกคนได้ตามที่จอง ไม่มีผู้ชนะคนเดียว
+  /// แสดงจำนวน/ยอดรวมของฉัน ราคาต่อชิ้น และยอดจองทั้งรอบ (ช่องไหนไม่มีข้อมูลไม่แสดง เช่น ทางเดิม ERP)
+  List<Widget> _as03Rows(Winner w, String finalPrice) {
+    final unit = w.unitPrice ?? auctionData['unit_price'];
+    return [
+      _buildDetailRow('จำนวนที่คุณจองได้', w.myQuantity == null ? '-' : '${w.myQuantity} ชิ้น'),
+      _buildDetailRow('ยอดรวมของคุณ', w.myTotalAmount != null ? Format.formatCurrency(w.myTotalAmount) : finalPrice),
+      if (unit != null) _buildDetailRow('ราคาต่อชิ้น', Format.formatCurrency(unit)),
+      if (w.totalReservedQuantity != null)
+        _buildDetailRow(
+            'จองทั้งรอบ',
+            w.reserverCount == null
+                ? '${w.totalReservedQuantity} ชิ้น'
+                : '${w.totalReservedQuantity} ชิ้น จาก ${w.reserverCount} คน'),
+    ];
   }
 
   Widget _buildDetailRow(String label, String value) {
@@ -213,7 +191,7 @@ class DetailCompleted extends StatelessWidget {
             label,
             style: TextStyle(
               fontSize: 16,
-              color: Colors.grey[600],
+              color: activePalette.muted,
             ),
           ),
           Text(

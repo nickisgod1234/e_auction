@@ -1,12 +1,24 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:url_launcher/url_launcher.dart';
+import 'package:e_auction/theme/bid_palette.dart';
+import 'package:e_auction/core/app_error.dart';
+import 'package:e_auction/core/app_log.dart';
+import 'package:e_auction/core/cm_api.dart';
+import 'package:e_auction/services/winner_cm.dart' show WinnerActions, WinnerHistory;
 import 'package:e_auction/services/winner_service.dart';
+import 'package:e_auction/views/first_page/admin_dashboard/admin_widgets.dart' show adminDate, promptAdminText;
 import 'package:e_auction/utils/format.dart';
 import 'package:e_auction/views/first_page/widgets/auction_image_widget.dart';
 import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:convert';
-import 'dart:io';
 import 'package:e_auction/views/config/config_prod.dart';
+import 'package:e_auction/core/app_url.dart';
+
+part 'winner_management/winner_details.dart';
+part 'winner_management/cards.dart';
+part 'winner_management/result_actions.dart';
 
 class WinnerManagementPage extends StatefulWidget {
   const WinnerManagementPage({super.key});
@@ -18,6 +30,9 @@ class WinnerManagementPage extends StatefulWidget {
 class _WinnerManagementPageState extends State<WinnerManagementPage> with SingleTickerProviderStateMixin {
   List<Map<String, dynamic>> _winners = [];
   List<Map<String, dynamic>> _pendingAuctions = [];
+  // ผลที่ยกเลิกแล้ว (เฉพาะทาง cm-api · แท็บที่ 3)
+  List<Map<String, dynamic>> _cancelled = [];
+  bool _isLoadingCancelled = false;
   bool _isLoading = false;
   bool _isLoadingPending = false;
   String _searchQuery = '';
@@ -27,9 +42,10 @@ class _WinnerManagementPageState extends State<WinnerManagementPage> with Single
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 2, vsync: this);
+    _tabController = TabController(length: CmApi.enabled ? 3 : 2, vsync: this);
     _loadWinners();
     _loadPendingAuctions();
+    _loadCancelled();
   }
 
   @override
@@ -43,6 +59,7 @@ class _WinnerManagementPageState extends State<WinnerManagementPage> with Single
     
     try {
       final auctions = await WinnerService.getEndedAuctionsWithoutWinner();
+      if (!mounted) return;
       
       // แปลงข้อมูลเป็นรูปแบบที่ใช้ในแอป
       final convertedAuctions = auctions.map((auction) {
@@ -63,20 +80,83 @@ class _WinnerManagementPageState extends State<WinnerManagementPage> with Single
         _pendingAuctions = convertedAuctions;
       });
     } catch (e) {
-      print('Error loading pending auctions: $e');
-      _showErrorSnackBar('เกิดข้อผิดพลาดในการโหลดข้อมูล: $e');
+      if (!mounted) return;
+      AppLog.w('Error loading pending auctions: $e');
+      _showErrorSnackBar('เกิดข้อผิดพลาดในการโหลดข้อมูล: ${AppError.from(e).message}');
       setState(() {
         _pendingAuctions = [];
       });
     } finally {
-      setState(() => _isLoadingPending = false);
+      if (mounted) setState(() => _isLoadingPending = false);
     }
+  }
+
+  /// แท็บ "ยกเลิกแล้ว" (ทาง cm-api เท่านั้น)
+  Future<void> _loadCancelled() async {
+    if (!CmApi.enabled) return;
+    setState(() => _isLoadingCancelled = true);
+    try {
+      final rows = await WinnerService.getCancelledWinners();
+      if (!mounted) return;
+      setState(() => _cancelled = rows);
+    } catch (e) {
+      if (!mounted) return;
+      _showErrorSnackBar('เกิดข้อผิดพลาดในการโหลดข้อมูล: ${AppError.from(e).message}');
+    } finally {
+      if (mounted) setState(() => _isLoadingCancelled = false);
+    }
+  }
+
+  /// ยกเลิกผลประมูล (ทาง cm-api): ถามเหตุผล + ยืนยัน → ส่งเซิร์ฟเวอร์ → โหลดใหม่ · คืนผลหรือประกาศผู้เสนอถัดไปได้ภายหลัง
+  Future<void> _cancelResult(Map<String, dynamic> winner) async {
+    final resultId = int.tryParse('${winner['resultId'] ?? ''}');
+    if (resultId == null) return;
+    final reason = TextEditingController();
+    String? error;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setLocal) => AlertDialog(
+          title: const Text('ยกเลิกผลประมูล'),
+          content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('${winner['title'] ?? ''}\nระบบแจ้งผู้ชนะ ส่งให้ ERP ยกเลิกเอกสาร และคืนคูปองที่ใช้กับประมูลนี้ · '
+                'คืนผลให้ผู้ชนะเดิมหรือประกาศผู้เสนอถัดไปได้ภายหลังที่แท็บยกเลิกแล้ว',
+                style: TextStyle(color: context.bp.muted)),
+            const SizedBox(height: 12),
+            TextField(
+              key: const ValueKey('cancel-reason'),
+              controller: reason,
+              maxLength: 500,
+              maxLines: 2,
+              decoration: InputDecoration(labelText: 'เหตุผล (อย่างน้อย 3 ตัวอักษร)', errorText: error),
+            ),
+          ]),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('ไม่ยกเลิก')),
+            TextButton(
+              style: TextButton.styleFrom(foregroundColor: context.bp.bad),
+              onPressed: () {
+                if (reason.text.trim().length < 3) {
+                  setLocal(() => error = 'กรุณาใส่เหตุผลอย่างน้อย 3 ตัวอักษร');
+                  return;
+                }
+                Navigator.pop(context, true);
+              },
+              child: const Text('ยืนยันยกเลิกผล'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    await _runResultAction(() => WinnerService.cancelResult(resultId, reason.text), 'ยกเลิกผลประมูลแล้ว');
   }
 
   Future<void> _announceWinner(String auctionId) async {
     try {
       // ดึง user ID จาก SharedPreferences (ใช้ admin ID)
       final prefs = await SharedPreferences.getInstance();
+      if (!mounted) return;
       final userId = prefs.getString('id') ?? '';
       
       if (userId.isEmpty) {
@@ -106,6 +186,7 @@ class _WinnerManagementPageState extends State<WinnerManagementPage> with Single
       );
 
       final result = await WinnerService.triggerAnnounceWinner(auctionId, userId);
+      if (!mounted) return;
       
       // ปิด loading dialog
       Navigator.pop(context);
@@ -119,11 +200,12 @@ class _WinnerManagementPageState extends State<WinnerManagementPage> with Single
         _showErrorSnackBar('ไม่สามารถประกาศผู้ชนะได้: ${result['message'] ?? 'Unknown error'}');
       }
     } catch (e) {
+      if (!mounted) return;
       // ปิด loading dialog ถ้ายังเปิดอยู่
       if (Navigator.canPop(context)) {
         Navigator.pop(context);
       }
-      _showErrorSnackBar('เกิดข้อผิดพลาด: $e');
+      _showErrorSnackBar('เกิดข้อผิดพลาด: ${AppError.from(e).message}');
     }
   }
 
@@ -131,7 +213,7 @@ class _WinnerManagementPageState extends State<WinnerManagementPage> with Single
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(message),
-        backgroundColor: Colors.green,
+        backgroundColor: context.bp.ok,
       ),
     );
   }
@@ -141,6 +223,7 @@ class _WinnerManagementPageState extends State<WinnerManagementPage> with Single
     
     try {
       final result = await WinnerService.getAllWinners();
+      if (!mounted) return;
       List<dynamic> winnersList = [];
       
       // ดึงข้อมูลจาก result - getAllWinners() จะ return Map<String, dynamic>
@@ -177,13 +260,14 @@ class _WinnerManagementPageState extends State<WinnerManagementPage> with Single
         _winners = convertedWinners;
       });
     } catch (e) {
-      print('Error loading winners: $e');
-      _showErrorSnackBar('เกิดข้อผิดพลาดในการโหลดข้อมูล: $e');
+      if (!mounted) return;
+      AppLog.w('Error loading winners: $e');
+      _showErrorSnackBar('เกิดข้อผิดพลาดในการโหลดข้อมูล: ${AppError.from(e).message}');
       setState(() {
         _winners = [];
       });
     } finally {
-      setState(() => _isLoading = false);
+      if (mounted) setState(() => _isLoading = false);
     }
   }
 
@@ -191,7 +275,7 @@ class _WinnerManagementPageState extends State<WinnerManagementPage> with Single
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(message),
-        backgroundColor: Colors.red,
+        backgroundColor: context.bp.bad,
       ),
     );
   }
@@ -313,7 +397,7 @@ class _WinnerManagementPageState extends State<WinnerManagementPage> with Single
         }
       }
     } catch (e) {
-      print('Error parsing quotation_image: $e');
+      AppLog.w('Error parsing quotation_image: $e');
     }
     
     // ถ้าไม่มีรูปเลย ให้ใช้ noimage.jpg
@@ -345,141 +429,11 @@ class _WinnerManagementPageState extends State<WinnerManagementPage> with Single
     }
     
     // สร้าง URL
+    if (imageName.startsWith('http')) return AppUrl.secure(imageName); // cm-api ส่ง URL เต็ม
     String baseUrl = 'https://cm-mecustomers.com/${Config.erpCloudmate}/modules/sales/uploads/quotation/$imageName';
     
-    // แปลงเป็น HTTP สำหรับ Android
-    if (Platform.isAndroid) {
-      baseUrl = baseUrl.replaceFirst('https://', 'http://');
-    }
     
     return baseUrl;
-  }
-
-  void _showWinnerDetails(Map<String, dynamic> winner) {
-    showDialog(
-      context: context,
-      builder: (context) => Dialog(
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-        ),
-        child: Container(
-          constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.8),
-          padding: EdgeInsets.all(20),
-          child: SingleChildScrollView(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Row(
-                  children: [
-                    Icon(Icons.emoji_events, color: Colors.amber, size: 28),
-                    SizedBox(width: 12),
-                    Expanded(
-                      child: Text(
-                        'รายละเอียดผู้ชนะ',
-                        style: TextStyle(
-                          fontSize: 20,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ),
-                    IconButton(
-                      icon: Icon(Icons.close),
-                      onPressed: () => Navigator.pop(context),
-                    ),
-                  ],
-                ),
-                Divider(),
-                SizedBox(height: 16),
-                
-                // ข้อมูลสินค้า
-                _buildDetailSection(
-                  'ข้อมูลสินค้า',
-                  [
-                    _buildDetailRow('ชื่อสินค้า', winner['title'] ?? 'ไม่ระบุ'),
-                    _buildDetailRow('รหัสการประมูล', winner['auctionId'] ?? 'ไม่ระบุ'),
-                    _buildDetailRow('ราคาที่ชนะ', Format.formatCurrency(winner['finalPrice'] ?? 0)),
-                    _buildDetailRow('วันที่สิ้นสุด', _formatDateTime(winner['auctionEndTime'])),
-                  ],
-                ),
-                
-                SizedBox(height: 16),
-                
-                // ข้อมูลผู้ชนะ
-                _buildDetailSection(
-                  'ข้อมูลผู้ชนะ',
-                  [
-                    _buildDetailRow('ชื่อ-นามสกุล', winner['winnerName'] ?? 'ไม่ระบุ'),
-                    _buildDetailRow('เบอร์โทรศัพท์', winner['winnerPhone'] ?? 'ไม่ระบุ'),
-                    _buildDetailRow('อีเมล', winner['winnerEmail'] ?? 'ไม่ระบุ'),
-                    _buildDetailRow('ที่อยู่', winner['winnerFullAddress'] ?? winner['winnerAddress'] ?? 'ไม่ระบุ'),
-                    _buildDetailRow('วันที่ประกาศ', _formatDateTime(winner['winnerAnnouncedTime'])),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildDetailSection(String title, List<Widget> children) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          title,
-          style: TextStyle(
-            fontSize: 16,
-            fontWeight: FontWeight.bold,
-            color: Colors.blue[700],
-          ),
-        ),
-        SizedBox(height: 8),
-        Container(
-          padding: EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: Colors.grey[100],
-            borderRadius: BorderRadius.circular(8),
-          ),
-          child: Column(
-            children: children,
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildDetailRow(String label, String value) {
-    return Padding(
-      padding: EdgeInsets.symmetric(vertical: 6),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            width: 120,
-            child: Text(
-              label,
-              style: TextStyle(
-                fontSize: 14,
-                color: Colors.grey[600],
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-          ),
-          Expanded(
-            child: Text(
-              value,
-              style: TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
   }
 
   @override
@@ -487,19 +441,22 @@ class _WinnerManagementPageState extends State<WinnerManagementPage> with Single
     return Scaffold(
       appBar: AppBar(
         title: Text('ตรวจสอบผู้ชนะ'),
-        backgroundColor: Colors.white,
-        foregroundColor: Colors.black,
         actions: [
           IconButton(
             icon: Icon(Icons.refresh),
             onPressed: () {
               _loadWinners();
               _loadPendingAuctions();
+              _loadCancelled();
             },
           ),
         ],
+        // แท็บบนหัวสีธีม: สีตัวอักษรตามหัว (สีตั้งต้นของธีมเป็นสีหลัก แท็บจมหายไปกับหัวสีฟ้า)
         bottom: TabBar(
           controller: _tabController,
+          labelColor: context.bp.onHeader,
+          unselectedLabelColor: context.bp.onHeader.withValues(alpha: .7),
+          indicatorColor: context.bp.accent,
           tabs: [
             Tab(
               icon: Icon(Icons.emoji_events),
@@ -509,7 +466,13 @@ class _WinnerManagementPageState extends State<WinnerManagementPage> with Single
               icon: Icon(Icons.pending_actions),
               text: 'รอประกาศ (${_pendingAuctions.length})',
             ),
+            if (CmApi.enabled)
+              Tab(
+                icon: Icon(Icons.cancel_outlined),
+                text: 'ยกเลิกแล้ว (${_cancelled.length})',
+              ),
           ],
+          isScrollable: CmApi.enabled,
         ),
       ),
       body: TabBarView(
@@ -521,7 +484,7 @@ class _WinnerManagementPageState extends State<WinnerManagementPage> with Single
               // Search and Filter Bar
               Container(
                 padding: EdgeInsets.all(16),
-                color: Colors.white,
+                color: context.bp.surface,
                 child: Column(
                   children: [
                     // Search Bar
@@ -533,7 +496,7 @@ class _WinnerManagementPageState extends State<WinnerManagementPage> with Single
                           borderRadius: BorderRadius.circular(12),
                         ),
                         filled: true,
-                        fillColor: Colors.grey[100],
+                        fillColor: context.bp.bg,
                       ),
                       onChanged: (value) {
                         setState(() {
@@ -546,19 +509,19 @@ class _WinnerManagementPageState extends State<WinnerManagementPage> with Single
                     Container(
                       padding: EdgeInsets.all(12),
                       decoration: BoxDecoration(
-                        color: Colors.blue.withOpacity(0.1),
+                        color: context.bp.primary.withValues(alpha: 0.1),
                         borderRadius: BorderRadius.circular(8),
                       ),
                       child: Row(
                         children: [
-                          Icon(Icons.info_outline, color: Colors.blue[700], size: 20),
+                          Icon(Icons.info_outline, color: context.bp.primary, size: 20),
                           SizedBox(width: 8),
                           Expanded(
                             child: Text(
                               'แสดงเฉพาะผู้ชนะที่ประกาศแล้ว (${_winners.length} รายการ)',
                               style: TextStyle(
                                 fontSize: 12,
-                                color: Colors.blue[700],
+                                color: context.bp.primary,
                               ),
                             ),
                           ),
@@ -581,14 +544,14 @@ class _WinnerManagementPageState extends State<WinnerManagementPage> with Single
                                 Icon(
                                   Icons.emoji_events_outlined,
                                   size: 64,
-                                  color: Colors.grey[400],
+                                  color: context.bp.faint,
                                 ),
                                 SizedBox(height: 16),
                                 Text(
                                   'ไม่พบข้อมูลผู้ชนะ',
                                   style: TextStyle(
                                     fontSize: 16,
-                                    color: Colors.grey[600],
+                                    color: context.bp.muted,
                                   ),
                                 ),
                               ],
@@ -614,7 +577,7 @@ class _WinnerManagementPageState extends State<WinnerManagementPage> with Single
               // Search and Filter Bar
               Container(
                 padding: EdgeInsets.all(16),
-                color: Colors.white,
+                color: context.bp.surface,
                 child: Column(
                   children: [
                     // Search Bar
@@ -626,7 +589,7 @@ class _WinnerManagementPageState extends State<WinnerManagementPage> with Single
                           borderRadius: BorderRadius.circular(12),
                         ),
                         filled: true,
-                        fillColor: Colors.grey[100],
+                        fillColor: context.bp.bg,
                       ),
                       onChanged: (value) {
                         setState(() {
@@ -639,19 +602,19 @@ class _WinnerManagementPageState extends State<WinnerManagementPage> with Single
                     Container(
                       padding: EdgeInsets.all(12),
                       decoration: BoxDecoration(
-                        color: Colors.orange.withOpacity(0.1),
+                        color: context.bp.warn.withValues(alpha: 0.1),
                         borderRadius: BorderRadius.circular(8),
                       ),
                       child: Row(
                         children: [
-                          Icon(Icons.warning_amber, color: Colors.orange[700], size: 20),
+                          Icon(Icons.warning_amber, color: context.bp.warn, size: 20),
                           SizedBox(width: 8),
                           Expanded(
                             child: Text(
                               'การประมูลที่หมดเวลาแล้วแต่ยังไม่ประกาศผู้ชนะ (${_pendingAuctions.length} รายการ)',
                               style: TextStyle(
                                 fontSize: 12,
-                                color: Colors.orange[700],
+                                color: context.bp.warn,
                               ),
                             ),
                           ),
@@ -674,14 +637,14 @@ class _WinnerManagementPageState extends State<WinnerManagementPage> with Single
                                 Icon(
                                   Icons.check_circle_outline,
                                   size: 64,
-                                  color: Colors.grey[400],
+                                  color: context.bp.faint,
                                 ),
                                 SizedBox(height: 16),
                                 Text(
                                   'ไม่มีการประมูลที่รอประกาศผู้ชนะ',
                                   style: TextStyle(
                                     fontSize: 16,
-                                    color: Colors.grey[600],
+                                    color: context.bp.muted,
                                   ),
                                 ),
                               ],
@@ -701,368 +664,27 @@ class _WinnerManagementPageState extends State<WinnerManagementPage> with Single
               ),
             ],
           ),
+          if (CmApi.enabled)
+            _isLoadingCancelled
+                ? Center(child: CircularProgressIndicator())
+                : RefreshIndicator(
+                    onRefresh: _loadCancelled,
+                    child: _cancelled.isEmpty
+                        ? ListView(children: [
+                            SizedBox(height: 120),
+                            Icon(Icons.check_circle_outline, size: 64, color: context.bp.faint),
+                            SizedBox(height: 16),
+                            Text('ไม่มีผลประมูลที่ถูกยกเลิก',
+                                textAlign: TextAlign.center, style: TextStyle(fontSize: 16, color: context.bp.muted)),
+                          ])
+                        : ListView.builder(
+                            padding: EdgeInsets.all(16),
+                            itemCount: _cancelled.length,
+                            itemBuilder: (context, index) => _buildWinnerCard(_cancelled[index]),
+                          ),
+                  ),
         ],
       ),
     );
   }
-
-  Widget _buildWinnerCard(Map<String, dynamic> winner) {
-    // ดึงข้อมูลจาก winner object โดยใช้ key ที่ตรงกับ API response
-    final winnerBidderName = winner['winnerBidderName'] ?? 
-                             winner['winnerName'] ?? 
-                             'ไม่ระบุ';
-    final winningAmount = winner['finalPrice'] ?? 
-                         winner['winning_amount'] ?? 
-                         0;
-    final announcedAt = winner['winnerAnnouncedTime'] ?? 
-                       winner['announced_at'] ?? 
-                       '';
-    final quotationDescription = winner['description'] ?? 
-                                winner['quotationDescription'] ?? 
-                                winner['title'] ?? 
-                                winner['short_text'] ?? 
-                                'ไม่ระบุ';
-    final quantity = winner['quantity'] ?? '1';
-    
-    // ดึงรูปภาพ (ไม่เกิน 5 ภาพ)
-    List<String> images = [];
-    if (winner['images'] != null && winner['images'] is List) {
-      images = List<String>.from(winner['images']);
-    } else if (winner['quotation_image'] != null) {
-      images = _parseQuotationImages(winner['quotation_image']);
-    }
-    
-    // จำกัดไม่เกิน 5 ภาพ
-    if (images.length > 5) {
-      images = images.sublist(0, 5);
-    }
-    
-    return Card(
-      margin: EdgeInsets.only(bottom: 12),
-      elevation: 2,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: InkWell(
-        onTap: () => _showWinnerDetails(winner),
-        borderRadius: BorderRadius.circular(12),
-        child: Padding(
-          padding: EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Header Row
-              Row(
-                children: [
-                  Container(
-                    padding: EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: Colors.amber.withOpacity(0.2),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Icon(
-                      Icons.emoji_events,
-                      color: Colors.amber[700],
-                      size: 24,
-                    ),
-                  ),
-                  SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          quotationDescription,
-                          style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.bold,
-                          ),
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        SizedBox(height: 4),
-                        Text(
-                          'จำนวน: $quantity',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: Colors.grey[600],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Container(
-                    padding: EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: Colors.green.withOpacity(0.1),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Text(
-                      'ประกาศแล้ว',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: Colors.green[700],
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              
-              // รูปภาพ (ไม่เกิน 5 ภาพ)
-              if (images.isNotEmpty) ...[
-                SizedBox(height: 12),
-                Container(
-                  height: 100,
-                  child: ListView.builder(
-                    scrollDirection: Axis.horizontal,
-                    itemCount: images.length,
-                    itemBuilder: (context, index) {
-                      return Container(
-                        margin: EdgeInsets.only(right: 8),
-                        width: 100,
-                        height: 100,
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: Colors.grey[300]!),
-                        ),
-                        child: ClipRRect(
-                          borderRadius: BorderRadius.circular(8),
-                          child: AuctionImageWidget(
-                            imagePath: images[index],
-                            width: 100,
-                            height: 100,
-                            fit: BoxFit.cover,
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-                ),
-              ],
-              
-              Divider(height: 24),
-              
-              // Winner Info - แสดงเฉพาะข้อมูลที่ต้องการ
-              Row(
-                children: [
-                  Icon(Icons.person, size: 16, color: Colors.grey[600]),
-                  SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      'ผู้ชนะ: $winnerBidderName',
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              SizedBox(height: 8),
-              Row(
-                children: [
-                  Icon(Icons.attach_money, size: 16, color: Colors.green[700]),
-                  SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      'ราคาที่ชนะ: ${Format.formatCurrency(winningAmount)}',
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.bold,
-                        color: Colors.green[700],
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              SizedBox(height: 8),
-              Row(
-                children: [
-                  Icon(Icons.calendar_today, size: 16, color: Colors.grey[600]),
-                  SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      'ประกาศเมื่อ: ${_formatDateTime(announcedAt)}',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: Colors.grey[600],
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildPendingAuctionCard(Map<String, dynamic> auction) {
-    final title = auction['title'] ?? 'ไม่ระบุชื่อสินค้า';
-    final auctionId = auction['id'] ?? auction['quotation_sequence'] ?? 'ไม่ระบุ';
-    final endDate = auction['auction_end_date'] ?? auction['auction_end_time'] ?? '';
-    final quantity = auction['quantity'] ?? '1';
-    
-    // ดึงรูปภาพ
-    List<String> images = [];
-    if (auction['images'] != null && auction['images'] is List) {
-      images = List<String>.from(auction['images']);
-    } else if (auction['quotation_image'] != null) {
-      images = _parseQuotationImages(auction['quotation_image']);
-    }
-    
-    // จำกัดไม่เกิน 5 ภาพ
-    if (images.length > 5) {
-      images = images.sublist(0, 5);
-    }
-    
-    return Card(
-      margin: EdgeInsets.only(bottom: 12),
-      elevation: 2,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: BorderSide(color: Colors.orange, width: 2),
-      ),
-      child: Padding(
-        padding: EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // Header Row
-            Row(
-              children: [
-                Container(
-                  padding: EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: Colors.orange.withOpacity(0.2),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Icon(
-                    Icons.pending_actions,
-                    color: Colors.orange[700],
-                    size: 24,
-                  ),
-                ),
-                SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        title,
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.bold,
-                        ),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      SizedBox(height: 4),
-                      Text(
-                        'จำนวน: $quantity | รหัส: $auctionId',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: Colors.grey[600],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                Container(
-                  padding: EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: Colors.orange.withOpacity(0.1),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Text(
-                    'รอประกาศ',
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: Colors.orange[700],
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            
-            // รูปภาพ (ไม่เกิน 5 ภาพ)
-            if (images.isNotEmpty) ...[
-              SizedBox(height: 12),
-              Container(
-                height: 100,
-                child: ListView.builder(
-                  scrollDirection: Axis.horizontal,
-                  itemCount: images.length,
-                  itemBuilder: (context, index) {
-                    return Container(
-                      margin: EdgeInsets.only(right: 8),
-                      width: 100,
-                      height: 100,
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: Colors.grey[300]!),
-                      ),
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(8),
-                        child: AuctionImageWidget(
-                          imagePath: images[index],
-                          width: 100,
-                          height: 100,
-                          fit: BoxFit.cover,
-                        ),
-                      ),
-                    );
-                  },
-                ),
-              ),
-            ],
-            
-            Divider(height: 24),
-            
-            // End Date
-            if (endDate.isNotEmpty) ...[
-              Row(
-                children: [
-                  Icon(Icons.calendar_today, size: 16, color: Colors.grey[600]),
-                  SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      'หมดเวลาเมื่อ: ${_formatDateTime(endDate)}',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: Colors.grey[600],
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              SizedBox(height: 12),
-            ],
-            
-            // Announce Button
-            SizedBox(
-              width: double.infinity,
-              child: ElevatedButton.icon(
-                onPressed: () => _announceWinner(auctionId.toString()),
-                icon: Icon(Icons.emoji_events),
-                label: Text('ประกาศผู้ชนะ'),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.orange,
-                  foregroundColor: Colors.white,
-                  padding: EdgeInsets.symmetric(vertical: 12),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
 }
-

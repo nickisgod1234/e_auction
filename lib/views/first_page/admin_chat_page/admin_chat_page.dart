@@ -1,6 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:e_auction/theme/bid_palette.dart';
 import 'package:e_auction/models/chat_models.dart';
 import 'package:e_auction/services/chat_service.dart';
+import 'package:e_auction/services/push_notification_service.dart';
+import 'package:e_auction/core/cm_api.dart';
+import 'package:e_auction/core/refresh_policy.dart';
 import 'package:e_auction/theme/app_theme.dart';
 import 'package:e_auction/widgets/typing_indicator.dart';
 import 'dart:async';
@@ -34,6 +38,16 @@ class _AdminChatPageState extends State<AdminChatPage> {
   Timer? _pollingTimer;
   Timer? _typingTimer; // Timer สำหรับส่งสัญญาณหยุดพิมพ์
 
+  /// ทาง cm-api: ดึงเมื่อได้ push ของห้องนี้ · กลับมาเปิดแอป · สำรองทุก 30 วิเฉพาะตอนหน้าอยู่บนสุด (F1 · เดิมดึงทุก 5 วิ)
+  RefreshPolicy? _refresh;
+
+  /// ทาง cm-api: id ข้อความล่าสุดที่ "ดึง" มาจากเซิร์ฟเวอร์แล้ว (after_id ของการดึงตาม push)
+  /// ไม่นับข้อความที่เราเพิ่งส่ง เพราะอีกฝ่ายอาจส่งพร้อมกันได้ id น้อยกว่าของเรา (ผลตรวจ F1)
+  int _fetchedId = 0;
+
+  /// token ห้องที่จดไว้กับ PushNotificationService (ล้างเฉพาะของหน้านี้ตอนปิด)
+  Object? _roomToken;
+
   @override
   void initState() {
     super.initState();
@@ -43,8 +57,9 @@ class _AdminChatPageState extends State<AdminChatPage> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    // Refresh messages เมื่อกลับมาหน้าแชท
-    if (mounted) {
+    // Refresh messages เมื่อกลับมาหน้าแชท (ทางเดิม)
+    // ทาง cm-api ไม่โหลดที่นี่: ทำงานทุกครั้งที่ธีม/ขนาดจอเปลี่ยน (เช่น คีย์บอร์ดขึ้น) · RefreshPolicy ดึงให้ตอนกลับมาอยู่บนสุดแล้ว
+    if (mounted && !CmApi.enabled) {
       _loadMessages();
     }
   }
@@ -72,6 +87,7 @@ class _AdminChatPageState extends State<AdminChatPage> {
 
     if (response.success && response.data != null) {
       if (mounted) {
+        _fetchedId = ChatService.lastMessageId(response.data!);
         setState(() {
           _messages = response.data!;
         });
@@ -129,6 +145,11 @@ class _AdminChatPageState extends State<AdminChatPage> {
   void _startPolling() {
     // หยุด polling เก่าก่อน (ถ้ามี)
     _pollingTimer?.cancel();
+    if (!mounted) return;
+    if (CmApi.enabled) {
+      _startRefreshPolicy();
+      return;
+    }
 
     _pollingTimer = Timer.periodic(Duration(seconds: 5), (timer) {
       if (mounted) {
@@ -137,6 +158,53 @@ class _AdminChatPageState extends State<AdminChatPage> {
         timer.cancel();
       }
     });
+  }
+
+  /// หน้าแชทยังอยู่บนสุด (ไม่มีหน้าอื่นหรือป๊อปอัปทับ)
+  bool _isOnTop() => mounted && (ModalRoute.of(context)?.isCurrent ?? true);
+
+  /// ทาง cm-api: จดห้องที่เปิด (push ของห้องนี้ไม่ขึ้นแถบแจ้งเตือน) แล้วให้ RefreshPolicy คุมจังหวะดึง
+  void _startRefreshPolicy() {
+    _refresh?.dispose();
+    final old = _roomToken;
+    if (old != null) PushNotificationService.leaveRoom('chat_message', widget.sessionId, token: old);
+    _roomToken = PushNotificationService.enterRoom('chat_message', widget.sessionId, visible: _isOnTop);
+    _refresh = RefreshPolicy(
+      onRefresh: _syncMessages,
+      interval: () => const Duration(seconds: 30),
+      isActive: _isOnTop,
+      pushes: PushNotificationService.messages,
+      pushTypes: const {'chat_message'},
+      pushFilter: (data) => data['session_id'] == '${widget.sessionId}',
+    )..start();
+  }
+
+  /// ทาง cm-api: ได้ push ของห้องนี้ = ดึงเฉพาะข้อความใหม่ด้วย after_id
+  /// ครบ 30 วิ / กลับมาเปิดแอป = โหลดล่าสุด 50 ข้อความ (ได้สถานะอ่านแล้วด้วย) · มีข้อความลูกค้าใหม่ = ทำเครื่องหมายอ่านแล้ว
+  Future<void> _syncMessages(RefreshReason reason) async {
+    if (!mounted) return;
+    final incremental = reason == RefreshReason.push;
+    final response = incremental
+        ? await ChatService.getMessagesAfter(
+            sessionId: widget.sessionId, afterId: _fetchedId)
+        : await ChatService.getMessages(sessionId: widget.sessionId, customerId: widget.adminId);
+    if (!mounted || !response.success || response.data == null) return;
+    final last = ChatService.lastMessageId(response.data!);
+    if (!incremental || last > _fetchedId) _fetchedId = last;
+    final known = _messages.map((m) => m.id).toSet();
+    final fresh = response.data!.where((m) => !known.contains(m.id)).toList();
+    if (incremental && fresh.isEmpty) return;
+    setState(() {
+      if (incremental) {
+        _messages.addAll(fresh);
+        _messages.sort((a, b) => a.id.compareTo(b.id)); // ข้อความที่ส่งพร้อมกันอาจมาถึงหลังข้อความของเรา
+      } else {
+        _messages = response.data!;
+      }
+    });
+    if (fresh.isEmpty) return;
+    _scrollToBottom();
+    if (fresh.any((m) => m.isFromUser)) await _markMessagesAsRead();
   }
 
   Future<void> _checkNewMessages() async {
@@ -205,27 +273,66 @@ class _AdminChatPageState extends State<AdminChatPage> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(message),
-        backgroundColor: Colors.red,
+        backgroundColor: context.bp.bad,
       ),
     );
   }
 
+  bool _isClosing = false;
+
+  /// ปิดห้องแชท (แอดมิน) · ถามยืนยันก่อน แล้วส่งไปเซิร์ฟเวอร์ ปิดสำเร็จหยุดดึงข้อความและกลับหน้ารายการ
   Future<void> _closeSession() async {
-    // TODO: Implement close session functionality later
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('ฟีเจอร์ปิดการสนทนาจะเปิดใช้งานในอนาคต'),
-        backgroundColor: Colors.orange,
+    if (_isClosing) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('ปิดการสนทนา'),
+        content: Text('ปิดห้องแชทกับ ${widget.customerName} ใช่หรือไม่\nลูกค้าจะเริ่มห้องใหม่ได้เมื่อทักมาอีกครั้ง'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('ยกเลิก'),
+          ),
+          ElevatedButton(
+            key: const ValueKey('admin_close_session_confirm'),
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('ปิดห้อง'),
+          ),
+        ],
       ),
     );
+    if (confirmed != true || !mounted) return;
+
+    setState(() => _isClosing = true);
+    final result = await ChatService.closeSessionByAdmin(
+      sessionId: widget.sessionId,
+      adminId: widget.adminId,
+    );
+    if (!mounted) return;
+    setState(() => _isClosing = false);
+
+    if (!result.success) {
+      _showErrorSnackBar(result.message.isNotEmpty ? result.message : 'ปิดการสนทนาไม่สำเร็จ');
+      return;
+    }
+    _pollingTimer?.cancel();
+    _refresh?.dispose();
+    _refresh = null;
+    _isPolling = false;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: const Text('ปิดการสนทนาแล้ว'),
+        backgroundColor: context.bp.ok,
+      ),
+    );
+    // ส่ง true กลับให้หน้ารายการโหลดใหม่ได้
+    Navigator.of(context).maybePop(true);
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        backgroundColor: Colors.white,
-        foregroundColor: Colors.black,
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -234,18 +341,18 @@ class _AdminChatPageState extends State<AdminChatPage> {
               style: TextStyle(
                   fontSize: 16,
                   fontWeight: FontWeight.bold,
-                  color: Colors.black),
+                  color: context.bp.onHeader),
             ),
             Text(
-              'Admin Chat',
-              style: TextStyle(fontSize: 12, color: Colors.black),
+              'แชทของแอดมิน',
+              style: TextStyle(fontSize: 12, color: context.bp.onHeader),
             ),
           ],
         ),
         actions: [
           IconButton(
             icon: Icon(Icons.close),
-            onPressed: _closeSession,
+            onPressed: _isClosing ? null : _closeSession,
             tooltip: 'ปิดการสนทนา',
           ),
         ],
@@ -260,7 +367,7 @@ class _AdminChatPageState extends State<AdminChatPage> {
                     ? Center(
                         child: Text(
                           'ยังไม่มีข้อความ',
-                          style: TextStyle(color: Colors.grey),
+                          style: TextStyle(color: context.bp.muted),
                         ),
                       )
                     : ListView.builder(
@@ -274,8 +381,8 @@ class _AdminChatPageState extends State<AdminChatPage> {
                               alignment: Alignment.centerRight,
                               child: TypingIndicator(
                                 senderName: widget.customerName,
-                                backgroundColor: Colors.blue[100],
-                                dotColor: Colors.blue[600],
+                                backgroundColor: context.bp.primarySoft,
+                                dotColor: context.bp.primary,
                               ),
                             );
                           }
@@ -290,7 +397,7 @@ class _AdminChatPageState extends State<AdminChatPage> {
           Container(
             padding: EdgeInsets.all(8),
             decoration: BoxDecoration(
-              color: Colors.white,
+              color: context.bp.surface,
               boxShadow: [
                 BoxShadow(
                   color: Colors.black12,
@@ -331,9 +438,7 @@ class _AdminChatPageState extends State<AdminChatPage> {
                   child: Container(
                     padding: EdgeInsets.all(12),
                     decoration: BoxDecoration(
-                      color: _isSending
-                          ? Colors.grey
-                          : context.customTheme.primaryColor,
+                      color: _isSending ? context.bp.surfaceAlt : context.bp.primary,
                       shape: BoxShape.circle,
                     ),
                     child: _isSending
@@ -342,13 +447,12 @@ class _AdminChatPageState extends State<AdminChatPage> {
                             height: 20,
                             child: CircularProgressIndicator(
                               strokeWidth: 2,
-                              valueColor:
-                                  AlwaysStoppedAnimation<Color>(Colors.white),
+                              color: context.bp.muted,
                             ),
                           )
                         : Icon(
                             Icons.send,
-                            color: Colors.white,
+                            color: context.bp.onPrimary,
                             size: 20,
                           ),
                   ),
@@ -389,7 +493,7 @@ class _AdminChatPageState extends State<AdminChatPage> {
           maxWidth: MediaQuery.of(context).size.width * 0.7,
         ),
         decoration: BoxDecoration(
-          color: isMine ? context.customTheme.primaryColor : Colors.grey[200],
+          color: isMine ? context.customTheme.primaryColor : context.bp.surfaceAlt,
           borderRadius: BorderRadius.circular(20).copyWith(
             bottomLeft: isMine ? Radius.circular(20) : Radius.circular(4),
             bottomRight: isMine ? Radius.circular(4) : Radius.circular(20),
@@ -406,7 +510,7 @@ class _AdminChatPageState extends State<AdminChatPage> {
                 style: TextStyle(
                   fontWeight: FontWeight.bold,
                   fontSize: 12,
-                  color: Colors.grey[700],
+                  color: context.bp.muted,
                 ),
               ),
               SizedBox(height: 4),
@@ -416,7 +520,7 @@ class _AdminChatPageState extends State<AdminChatPage> {
             Text(
               message.message,
               style: TextStyle(
-                color: isMine ? Colors.white : Colors.black87,
+                color: isMine ? context.bp.onPrimary : context.bp.text,
                 fontSize: 14,
               ),
             ),
@@ -431,7 +535,7 @@ class _AdminChatPageState extends State<AdminChatPage> {
                   _formatTime(message.createdAt),
                   style: TextStyle(
                     fontSize: 10,
-                    color: isMine ? Colors.white70 : Colors.grey[600],
+                    color: isMine ? context.bp.onPrimary.withValues(alpha: 0.7) : context.bp.muted,
                   ),
                 ),
                 // Read status สำหรับข้อความของตัวเอง
@@ -443,8 +547,8 @@ class _AdminChatPageState extends State<AdminChatPage> {
                       : Icons.done,     // ส่งแล้ว (ติ๊กอันเดียว)
                     size: 12,
                     color: message.isRead 
-                      ? Colors.white  // สีขาว = อ่านแล้ว
-                      : Colors.white70, // สีขาวจาง = ส่งแล้วแต่ยังไม่อ่าน
+                      ? context.bp.onPrimary // เต็ม = อ่านแล้ว
+                      : context.bp.onPrimary.withValues(alpha: 0.7), // จาง = ส่งแล้วแต่ยังไม่อ่าน
                   ),
                 ],
               ],
@@ -533,6 +637,9 @@ class _AdminChatPageState extends State<AdminChatPage> {
   void dispose() {
     _isInChatScreen = false; // ออกจากหน้าแชท
     _pollingTimer?.cancel();
+    _refresh?.dispose();
+    final room = _roomToken;
+    if (room != null) PushNotificationService.leaveRoom('chat_message', widget.sessionId, token: room);
     _typingTimer?.cancel();
     _messageController.dispose();
     _scrollController.dispose();

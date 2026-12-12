@@ -1,4 +1,5 @@
 import 'package:e_auction/models/technician_contact.dart';
+import 'package:e_auction/theme/bid_palette.dart';
 import 'package:e_auction/models/technician_profile.dart';
 import 'package:e_auction/services/technician_contact_store.dart';
 import 'package:e_auction/services/technician_profile_store.dart';
@@ -135,14 +136,12 @@ class _TechnicianDetailPageState extends State<TechnicianDetailPage> {
   Widget build(BuildContext context) {
     final comment = _profile.reviewComment?.trim();
     return Scaffold(
-      backgroundColor: Colors.grey[50],
+      backgroundColor: context.bp.bg,
       appBar: AppBar(
         title: Text(
           _profile.displayName,
           style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
         ),
-        backgroundColor: Colors.white,
-        foregroundColor: Colors.black,
         elevation: 0,
       ),
       body: ListView(
@@ -156,7 +155,7 @@ class _TechnicianDetailPageState extends State<TechnicianDetailPage> {
           const SizedBox(height: 4),
           Text(
             _profile.serviceArea,
-            style: TextStyle(color: Colors.grey[800]),
+            style: TextStyle(color: context.bp.text),
           ),
           const SizedBox(height: 4),
           Text(
@@ -185,7 +184,7 @@ class _TechnicianDetailPageState extends State<TechnicianDetailPage> {
             _profile.certificatePaths.isEmpty
                 ? Text(
                     'ยังไม่ได้แนบ',
-                    style: TextStyle(color: Colors.grey[700]),
+                    style: TextStyle(color: context.bp.muted),
                   )
                 : _ImageStrip(paths: _profile.certificatePaths),
           ],
@@ -196,7 +195,7 @@ class _TechnicianDetailPageState extends State<TechnicianDetailPage> {
             Padding(
               padding: const EdgeInsets.only(bottom: 8),
               child: Material(
-                color: Colors.white,
+                color: context.bp.surface,
                 borderRadius: BorderRadius.circular(8),
                 child: ListTile(
                   title: Text(job.title),
@@ -212,7 +211,7 @@ class _TechnicianDetailPageState extends State<TechnicianDetailPage> {
               Padding(
                 padding: const EdgeInsets.only(bottom: 8),
                 child: Material(
-                  color: Colors.white,
+                  color: context.bp.surface,
                   borderRadius: BorderRadius.circular(8),
                   child: ListTile(
                     title: Text('${review.customerName} · ${review.stars} ดาว'),
@@ -229,7 +228,7 @@ class _TechnicianDetailPageState extends State<TechnicianDetailPage> {
               Padding(
                 padding: const EdgeInsets.only(bottom: 8),
                 child: Material(
-                  color: Colors.white,
+                  color: context.bp.surface,
                   borderRadius: BorderRadius.circular(8),
                   child: ListTile(
                     title: Text(
@@ -304,7 +303,7 @@ class _OwnerStatus extends StatelessWidget {
             style: TextStyle(color: color, fontWeight: FontWeight.w600),
           ),
           const SizedBox(height: 4),
-          Text(hint, style: TextStyle(color: Colors.grey[800], fontSize: 13)),
+          Text(hint, style: TextStyle(color: context.bp.text, fontSize: 13)),
         ],
       ),
     );
@@ -319,7 +318,7 @@ class _ImageStrip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (paths.isEmpty) {
-      return Text('ไม่มีรูป', style: TextStyle(color: Colors.grey[700]));
+      return Text('ไม่มีรูป', style: TextStyle(color: context.bp.muted));
     }
     return SizedBox(
       height: 88,

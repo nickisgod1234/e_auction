@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:e_auction/theme/bid_palette.dart';
 
 class TypingIndicator extends StatefulWidget {
   final String senderName;
@@ -64,7 +65,7 @@ class _TypingIndicatorState extends State<TypingIndicator>
         maxWidth: MediaQuery.of(context).size.width * 0.7,
       ),
       decoration: BoxDecoration(
-        color: widget.backgroundColor ?? Colors.grey[200],
+        color: widget.backgroundColor ?? context.bp.surfaceAlt,
         borderRadius: BorderRadius.circular(12),
       ),
       child: Row(
@@ -74,7 +75,7 @@ class _TypingIndicatorState extends State<TypingIndicator>
             '${widget.senderName} กำลังพิมพ์',
             style: TextStyle(
               fontSize: 14,
-              color: Colors.grey[600],
+              color: context.bp.muted,
               fontStyle: FontStyle.italic,
             ),
           ),

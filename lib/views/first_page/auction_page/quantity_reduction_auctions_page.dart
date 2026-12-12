@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:e_auction/core/server_clock.dart';
+import 'package:e_auction/theme/bid_palette.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:e_auction/services/product_service.dart';
 import 'package:e_auction/services/user_bid_history_service.dart';
@@ -7,6 +9,7 @@ import 'package:e_auction/views/first_page/auction_page/quantity_reduction_aucti
 import 'package:e_auction/theme/app_theme.dart';
 import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:e_auction/views/first_page/widgets/image_cache_size.dart';
 
 class QuantityReductionAuctionsPage extends StatefulWidget {
   const QuantityReductionAuctionsPage({super.key});
@@ -73,7 +76,8 @@ class _QuantityReductionAuctionsPageState extends State<QuantityReductionAuction
       return _auctions;
     }
 
-    final now = DateTime.now();
+    // ใช้เวลาเซิร์ฟเวอร์ ไม่ให้นาฬิกาเครื่องที่ตั้งผิดทำให้กรองผิด (ขั้น 3 ⚠2)
+    final now = ServerClock.now();
     return _auctions.where((auction) {
       final startDate = DateTime.tryParse(auction['auction_start_date'] ?? '');
       final endDate = DateTime.tryParse(auction['auction_end_date'] ?? '');
@@ -221,23 +225,23 @@ class _QuantityReductionAuctionsPageState extends State<QuantityReductionAuction
                   Container(
                     padding: EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                     decoration: BoxDecoration(
-                      color: Colors.blue.withOpacity(0.1),
+                      color: context.bp.primary.withOpacity(0.1),
                       borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: Colors.blue.withOpacity(0.3)),
+                      border: Border.all(color: context.bp.primary.withOpacity(0.3)),
                     ),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Icon(
                           Icons.inventory_2,
-                          color: Colors.blue,
+                          color: context.bp.primary,
                           size: 16,
                         ),
                         SizedBox(width: 6),
                         Text(
                           'จองแล้ว $quantityRequested รายการ',
                           style: TextStyle(
-                            color: Colors.blue,
+                            color: context.bp.primary,
                             fontWeight: FontWeight.w600,
                             fontSize: 14,
                           ),
@@ -259,7 +263,7 @@ class _QuantityReductionAuctionsPageState extends State<QuantityReductionAuction
                               'ราคาปัจจุบัน',
                               style: TextStyle(
                                 fontSize: 12,
-                                color: Colors.grey[600],
+                                color: context.bp.muted,
                               ),
                             ),
                             Text(
@@ -350,14 +354,14 @@ class _QuantityReductionAuctionsPageState extends State<QuantityReductionAuction
                           children: [
                             Icon(
                               Icons.schedule,
-                              color: Colors.blue,
+                              color: context.bp.primary,
                               size: 16,
                             ),
                             SizedBox(width: 4),
                             Text(
                               auction['timeUntilStart'] ?? 'ไม่ทราบเวลา',
                               style: TextStyle(
-                                color: Colors.blue,
+                                color: context.bp.primary,
                                 fontWeight: FontWeight.w600,
                                 fontSize: 12,
                               ),
@@ -375,14 +379,14 @@ class _QuantityReductionAuctionsPageState extends State<QuantityReductionAuction
                         children: [
                           Icon(
                             Icons.people,
-                            color: Colors.grey[600],
+                            color: context.bp.muted,
                             size: 16,
                           ),
                           SizedBox(width: 4),
                           Text(
                             '${auction['bidCount']} คนประมูล',
                             style: TextStyle(
-                              color: Colors.grey[600],
+                              color: context.bp.muted,
                               fontSize: 12,
                             ),
                           ),
@@ -402,14 +406,14 @@ class _QuantityReductionAuctionsPageState extends State<QuantityReductionAuction
 
   Widget _buildAuctionImage(String? imagePath) {
     Widget placeholder() => Container(
-          color: Colors.grey[200],
+          color: context.bp.surfaceAlt,
           child: Center(
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Icon(Icons.image_not_supported, size: 48, color: Colors.grey[400]),
+                Icon(Icons.image_not_supported, size: 48, color: context.bp.faint),
                 SizedBox(height: 8),
-                Text('ไม่มีรูปภาพ', style: TextStyle(color: Colors.grey[600], fontSize: 14)),
+                Text('ไม่มีรูปภาพ', style: TextStyle(color: context.bp.muted, fontSize: 14)),
               ],
             ),
           ),
@@ -423,18 +427,20 @@ class _QuantityReductionAuctionsPageState extends State<QuantityReductionAuction
       );
     }
     return CachedNetworkImage(
+
       imageUrl: imagePath,
+      memCacheWidth: imageCacheWidth(),
       fit: BoxFit.cover,
       placeholder: (context, url) => placeholder(),
       errorWidget: (context, url, error) => Container(
-        color: Colors.grey[200],
+        color: context.bp.surfaceAlt,
         child: Center(
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(Icons.broken_image, size: 48, color: Colors.grey[400]),
+              Icon(Icons.broken_image, size: 48, color: context.bp.faint),
               SizedBox(height: 8),
-              Text('ไม่สามารถโหลดรูปภาพ', style: TextStyle(color: Colors.grey[600], fontSize: 14)),
+              Text('ไม่สามารถโหลดรูปภาพ', style: TextStyle(color: context.bp.muted, fontSize: 14)),
             ],
           ),
         ),
@@ -474,7 +480,7 @@ class _QuantityReductionAuctionsPageState extends State<QuantityReductionAuction
         selectedColor: context.customTheme.primaryColor.withOpacity(0.2),
         checkmarkColor: context.customTheme.primaryColor,
         labelStyle: TextStyle(
-          color: isSelected ? context.customTheme.primaryColor : Colors.grey[700],
+          color: isSelected ? context.customTheme.primaryColor : context.bp.muted,
           fontWeight: isSelected ? FontWeight.w600 : FontWeight.normal,
         ),
       ),
@@ -492,12 +498,10 @@ class _QuantityReductionAuctionsPageState extends State<QuantityReductionAuction
           style: TextStyle(
             fontSize: 20,
             fontWeight: FontWeight.bold,
-            color: Colors.black,
+            color: context.bp.onHeader,
           ),
         ),
-        backgroundColor: Colors.white,
         elevation: 0,
-        iconTheme: IconThemeData(color: Colors.black),
         actions: [
           IconButton(
             icon: Icon(Icons.refresh),
@@ -524,7 +528,7 @@ class _QuantityReductionAuctionsPageState extends State<QuantityReductionAuction
                         Text(
                           'กำลังโหลดข้อมูลการประมูลแบบลดจำนวน...',
                           style: TextStyle(
-                            color: Colors.grey[600],
+                            color: context.bp.muted,
                             fontSize: 16,
                           ),
                         ),
@@ -566,13 +570,13 @@ class _QuantityReductionAuctionsPageState extends State<QuantityReductionAuction
                                 Icon(
                                   Icons.inbox_outlined,
                                   size: 64,
-                                  color: Colors.grey[400],
+                                  color: context.bp.faint,
                                 ),
                                 SizedBox(height: 16),
                                 Text(
                                   'ไม่พบการประมูลแบบลดจำนวน',
                                   style: TextStyle(
-                                    color: Colors.grey[600],
+                                    color: context.bp.muted,
                                     fontSize: 18,
                                     fontWeight: FontWeight.w500,
                                   ),
@@ -581,7 +585,7 @@ class _QuantityReductionAuctionsPageState extends State<QuantityReductionAuction
                                 Text(
                                   'ลองเปลี่ยนตัวกรองหรือรอสักครู่',
                                   style: TextStyle(
-                                    color: Colors.grey[500],
+                                    color: context.bp.muted,
                                     fontSize: 14,
                                   ),
                                 ),

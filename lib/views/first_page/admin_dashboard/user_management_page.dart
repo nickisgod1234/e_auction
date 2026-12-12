@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:e_auction/theme/bid_palette.dart';
+import 'package:e_auction/core/app_error.dart';
 import 'package:e_auction/services/customer_stats_service.dart';
 import 'package:fl_chart/fl_chart.dart';
 
@@ -43,7 +45,7 @@ class _UserManagementPageState extends State<UserManagementPage> {
       }
     } catch (e) {
       setState(() {
-        _error = 'เกิดข้อผิดพลาดในการโหลดข้อมูล: $e';
+        _error = 'เกิดข้อผิดพลาดในการโหลดข้อมูล: ${AppError.from(e).message}';
         _isLoading = false;
       });
     }
@@ -53,8 +55,7 @@ class _UserManagementPageState extends State<UserManagementPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: Text('รายการผู้ใช้งาน'),
-        backgroundColor: Colors.purple,
+        title: Text('สถิติผู้ใช้งาน'),
         actions: [
           IconButton(
             onPressed: _loadStats,
@@ -75,7 +76,7 @@ class _UserManagementPageState extends State<UserManagementPage> {
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Icon(Icons.error_outline, size: 64, color: Colors.red),
+          Icon(Icons.error_outline, size: 64, color: context.bp.bad),
           SizedBox(height: 16),
           Text(
             'เกิดข้อผิดพลาด',
@@ -84,7 +85,7 @@ class _UserManagementPageState extends State<UserManagementPage> {
           SizedBox(height: 8),
           Text(
             _error!,
-            style: TextStyle(color: Colors.grey[600]),
+            style: TextStyle(color: context.bp.muted),
             textAlign: TextAlign.center,
           ),
           SizedBox(height: 16),
@@ -188,7 +189,7 @@ class _UserManagementPageState extends State<UserManagementPage> {
               title,
               style: TextStyle(
                 fontSize: 12,
-                color: Colors.grey[600],
+                color: context.bp.muted,
               ),
               textAlign: TextAlign.center,
             ),
@@ -362,7 +363,7 @@ class _UserManagementPageState extends State<UserManagementPage> {
                 '$value คน (${percent.toStringAsFixed(1)}%)',
                 style: TextStyle(
                   fontSize: 10,
-                  color: Colors.grey[600],
+                  color: context.bp.muted,
                 ),
               ),
             ],
@@ -400,10 +401,10 @@ class _UserManagementPageState extends State<UserManagementPage> {
                 final user = _statsData!.recent[index];
                 return ListTile(
                   leading: CircleAvatar(
-                    backgroundColor: Colors.purple,
+                    backgroundColor: context.bp.primarySoft,
                     child: Text(
                       user.phone.substring(0, 1),
-                      style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+                      style: TextStyle(color: context.bp.isDark ? context.bp.accent : context.bp.primary, fontWeight: FontWeight.bold),
                     ),
                   ),
                   title: Text(
@@ -412,11 +413,11 @@ class _UserManagementPageState extends State<UserManagementPage> {
                   ),
                   subtitle: Text(
                     'ID: ${user.id}',
-                    style: TextStyle(fontSize: 12, color: Colors.grey[600]),
+                    style: TextStyle(fontSize: 12, color: context.bp.muted),
                   ),
                   trailing: Text(
                     user.formattedDate,
-                    style: TextStyle(fontSize: 12, color: Colors.grey[600]),
+                    style: TextStyle(fontSize: 12, color: context.bp.muted),
                   ),
                 );
               },

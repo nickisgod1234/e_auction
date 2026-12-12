@@ -43,3 +43,6 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+
+# patrol สร้างไฟล์นี้เองทุกครั้งที่รัน test บนเครื่อง
+integration_test/test_bundle.dart

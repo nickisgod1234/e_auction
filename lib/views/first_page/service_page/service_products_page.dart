@@ -7,6 +7,7 @@ import 'package:e_auction/utils/format.dart';
 import 'package:e_auction/utils/user_data_manager.dart';
 import 'package:e_auction/views/first_page/service_page/skill_icon.dart';
 import 'package:e_auction/views/first_page/service_page/technician_image.dart';
+import 'package:e_auction/views/first_page/service_page/service_job_form_page.dart';
 import 'package:e_auction/views/first_page/service_page/service_jobs_tab.dart';
 import 'package:e_auction/views/first_page/service_page/technician_detail_page.dart';
 import 'package:e_auction/views/first_page/service_page/technician_register_page.dart';
@@ -14,18 +15,26 @@ import 'package:flutter/material.dart';
 
 /// รายการช่างที่อนุมัติแล้วสำหรับผู้ใช้ทั่วไป
 /// ทางลงทะเบียนเป็นช่างอยู่ข้างปุ่มรีเฟรชด้านบน
+///
+/// [embedded] = แสดงเป็นแท็บในหน้าแรก (แตะ "บริการ" บนแถบล่าง) แถบล่างยังอยู่ ไม่มีปุ่มย้อนกลับบนหัว
+/// (ยกเว้นตอนอยู่ในหน้าหมวด ปุ่มย้อนกลับพากลับหน้ารวมหมวด) · ทางเข้าอื่น (แจ้งเตือน) ยังเปิดเป็นหน้าใหม่
 class ServiceProductsPage extends StatefulWidget {
-  const ServiceProductsPage({super.key});
+  const ServiceProductsPage({super.key, this.embedded = false});
+
+  final bool embedded;
 
   @override
-  State<ServiceProductsPage> createState() => _ServiceProductsPageState();
+  State<ServiceProductsPage> createState() => ServiceProductsPageState();
 }
 
-class _ServiceProductsPageState extends State<ServiceProductsPage> {
+class ServiceProductsPageState extends State<ServiceProductsPage> {
   List<TechnicianProfile> _approved = [];
   Map<String, List<TechnicianReview>> _reviews = {};
   TechnicianProfile? _mine;
   String? _skill;
+
+  /// งานย่อยที่แตะมา (เช่น ล้างแอร์) · null = เปิดทั้งหมวด
+  SkillSample? _sample;
   int _section = 0;
   bool _isLoading = true;
   String? _errorMessage;
@@ -149,38 +158,87 @@ class _ServiceProductsPageState extends State<ServiceProductsPage> {
     _load();
   }
 
+  void _openCategory(String skill, [SkillSample? sample]) {
+    setState(() {
+      _skill = skill;
+      _sample = sample;
+    });
+  }
+
+  /// ปุ่มย้อนกลับของระบบตอนเป็นแท็บในหน้าแรก: อยู่ในหน้าหมวด → กลับหน้ารวมหมวดแล้วตอบ true (จัดการแล้ว)
+  /// อยู่หน้ารวมแล้วตอบ false ให้หน้าแรกพากลับแท็บหน้าแรก
+  bool handleBack() {
+    if (_skill == null) return false;
+    _closeCategory();
+    return true;
+  }
+
+  void _closeCategory() {
+    setState(() {
+      _skill = null;
+      _sample = null;
+    });
+  }
+
+  Future<void> _postJob(String skill) async {
+    final saved = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(
+        builder: (context) => ServiceJobFormPage(initialSkill: skill, initialTitle: _sample?.title),
+      ),
+    );
+    if (saved == true && mounted) {
+      setState(() {
+        _section = 1;
+        _skill = null;
+        _sample = null;
+      });
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final mine = _mine;
-    return Scaffold(
-      backgroundColor: Colors.grey[50],
+    // อยู่ในหน้าหมวด ปุ่มย้อนกลับ (แถบหัวและปุ่มของระบบ) กลับไปหน้ารวมหมวดก่อน
+    // ตอนเป็นแท็บในหน้าแรก หน้าแรกเป็นคนรับปุ่มย้อนกลับแล้วเรียก handleBack (กันจัดการซ้ำสองที่)
+    return PopScope(
+      canPop: widget.embedded || _skill == null,
+      onPopInvokedWithResult: widget.embedded
+          ? null
+          : (didPop, _) {
+              if (!didPop) _closeCategory();
+            },
+      child: Scaffold(
+      backgroundColor: context.bp.bg,
       appBar: AppBar(
         title: const Text(
           'บริการ',
           style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
         ),
-        backgroundColor: Colors.white,
-        foregroundColor: Colors.black,
         elevation: 0,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios, color: Colors.black, size: 20),
-          onPressed: () => Navigator.pop(context),
-        ),
+        // เป็นแท็บ: หน้ารวมไม่มีปุ่มย้อนกลับ · หน้าหมวดมีปุ่มกลับหน้ารวม
+        leading: !widget.embedded
+            ? const BackButton()
+            : _skill != null
+                ? BackButton(onPressed: _closeCategory)
+                : null,
+        automaticallyImplyLeading: !widget.embedded,
         actions: [
           if (!_isLoading)
             TextButton(
               onPressed: mine == null ? _openRegister : _openMine,
               child: Text(
                 mine == null ? 'ลงทะเบียนเป็นช่าง' : 'ประวัติช่างของฉัน',
+                // สีตัวอักษรแถบหัว (เดิมใช้สีหลัก กลืนกับแถบหัวธีมปัจจุบัน/กรมท่า)
                 style: TextStyle(
-                  color: context.customTheme.primaryColor,
+                  color: context.bp.onHeader,
                   fontWeight: FontWeight.w600,
                   fontSize: 13,
                 ),
               ),
             ),
           IconButton(
-            icon: const Icon(Icons.refresh, color: Colors.black, size: 20),
+            icon: Icon(Icons.refresh, color: context.bp.onHeader, size: 20),
             onPressed: _load,
           ),
         ],
@@ -215,10 +273,10 @@ class _ServiceProductsPageState extends State<ServiceProductsPage> {
                       onChanged: (value) => setState(() => _query = value),
                       decoration: InputDecoration(
                         hintText: 'พิมพ์ปัญหาที่ให้ช่วยดูแล เช่น แอร์ไม่เย็น',
-                        hintStyle: const TextStyle(fontSize: 13, color: Color(0xFF9CA3AF)),
+                        hintStyle: TextStyle(fontSize: 13, color: context.bp.muted),
                         prefixIcon: Icon(Icons.search, color: context.customTheme.primaryColor),
                         filled: true,
-                        fillColor: Colors.white,
+                        fillColor: context.bp.surface,
                         isDense: true,
                         contentPadding: const EdgeInsets.symmetric(vertical: 12),
                         border: OutlineInputBorder(
@@ -243,6 +301,7 @@ class _ServiceProductsPageState extends State<ServiceProductsPage> {
                   Expanded(child: ServiceJobsTab(mine: _mine)),
               ],
             ),
+      ),
     );
   }
 
@@ -258,8 +317,8 @@ class _ServiceProductsPageState extends State<ServiceProductsPage> {
   Widget _buildHome() {
     final skills = TechnicianProfile.skillOptions.where(_sectionVisible).toList();
     if (skills.isEmpty) {
-      return const Center(
-        child: Text('ไม่พบช่างที่ตรงกับคำค้น', style: TextStyle(color: Color(0xFF8A8A8A))),
+      return Center(
+        child: Text('ไม่พบช่างที่ตรงกับคำค้น', style: TextStyle(color: context.bp.muted)),
       );
     }
     return ListView(
@@ -275,44 +334,75 @@ class _ServiceProductsPageState extends State<ServiceProductsPage> {
   }
 
   Widget _buildCategory(String skill) {
+    final bp = context.bp;
+    final sample = _sample;
     final profiles = _profilesFor(skill);
+    final work = sample?.title ?? 'งาน$skill';
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
       children: [
         ClipRRect(
-          borderRadius: BorderRadius.circular(16),
-          child: Stack(
-            children: [
-              _sampleCover(skill),
-              Positioned(
-                left: 8,
-                top: 8,
-                child: Material(
-                  color: Colors.white,
-                  shape: const CircleBorder(),
-                  child: IconButton(
-                    icon: const Icon(Icons.arrow_back_ios_new, size: 16),
-                    onPressed: () => setState(() => _skill = null),
-                  ),
-                ),
-              ),
-            ],
-          ),
+          borderRadius: BorderRadius.circular(bp.radius),
+          child: _sampleCover(skill, sample),
         ),
         const SizedBox(height: 14),
+        if (sample != null)
+          Text('หมวดช่าง$skill', style: TextStyle(fontSize: 13, color: bp.muted)),
         Text(
-          'ช่าง$skill',
-          style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700, color: Color(0xFF1F2A6B)),
+          sample?.title ?? 'ช่าง$skill',
+          style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700, color: bp.isDark ? bp.accent : bp.primary),
         ),
         const SizedBox(height: 12),
         if (profiles.isEmpty)
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 24),
-            child: Text('ยังไม่มีช่างในหมวดนี้', style: TextStyle(color: Color(0xFF8A8A8A))),
-          )
+          _emptyCategory(skill, work)
         else
           _profileGrid(profiles, skill),
       ],
+    );
+  }
+
+  /// หมวดที่ยังไม่มีช่าง: บอกทางไปต่อ (ประกาศจ้างให้ช่างมาเสนอราคา หรือกลับไปดูหมวดอื่น)
+  Widget _emptyCategory(String skill, String work) {
+    final bp = context.bp;
+    return Container(
+      key: const ValueKey('tech_empty_category'),
+      padding: const EdgeInsets.all(20),
+      decoration: bp.cardDecoration(),
+      child: Column(
+        children: [
+          Icon(Icons.engineering_outlined, size: 44, color: bp.muted),
+          const SizedBox(height: 10),
+          Text(
+            'ยังไม่มีช่างที่รับ$work',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: bp.text),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'ประกาศจ้างไว้ได้เลย ช่างที่รับงานนี้จะเห็นประกาศและเสนอราคามาให้',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 13, color: bp.muted),
+          ),
+          const SizedBox(height: 16),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton.icon(
+              key: const ValueKey('tech_empty_post_job'),
+              onPressed: () => _postJob(skill),
+              icon: const Icon(Icons.campaign_outlined),
+              label: const Text('ประกาศจ้างช่าง'),
+            ),
+          ),
+          const SizedBox(height: 8),
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton(
+              onPressed: _closeCategory,
+              child: const Text('ดูหมวดช่างอื่น'),
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -322,12 +412,12 @@ class _ServiceProductsPageState extends State<ServiceProductsPage> {
         Expanded(
           child: Text(
             'ช่าง$skill',
-            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: Color(0xFF1F2A6B)),
+            style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: context.bp.isDark ? context.bp.accent : context.bp.primary),
           ),
         ),
         IconButton(
           icon: const Icon(Icons.chevron_right),
-          onPressed: () => setState(() => _skill = skill),
+          onPressed: () => _openCategory(skill),
         ),
       ],
     );
@@ -348,17 +438,13 @@ class _ServiceProductsPageState extends State<ServiceProductsPage> {
       itemBuilder: (context, index) {
         final sample = samples[index];
         return InkWell(
-          onTap: () => setState(() => _skill = skill),
+          onTap: () => _openCategory(skill, sample),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               ClipRRect(
-                borderRadius: BorderRadius.circular(12),
-                child: Image.asset(
-                  sample.asset,
-                  height: 132,
-                  fit: BoxFit.cover,
-                ),
+                borderRadius: BorderRadius.circular(context.bp.radiusSmall),
+                child: _assetPhoto(skill, sample.asset, height: 132, columns: 2),
               ),
               const SizedBox(height: 8),
               Text(
@@ -374,16 +460,49 @@ class _ServiceProductsPageState extends State<ServiceProductsPage> {
     );
   }
 
-  Widget _sampleCover(String skill) {
+  Widget _sampleCover(String skill, SkillSample? picked) {
     final samples = SkillSamples.bySkill[skill];
-    if (samples == null || samples.isEmpty) {
-      return _photoSlot(skill, height: 190);
-    }
+    final asset = picked?.asset ?? (samples == null || samples.isEmpty ? null : samples.first.asset);
+    if (asset == null) return _photoSlot(skill, height: 190);
+    return _assetPhoto(skill, asset, height: 190, columns: 1);
+  }
+
+  /// รูปตัวอย่างงาน: ระหว่างถอดรูปแสดงกรอบสีธีม + วงโหลด แล้วค่อยๆ ขึ้นรูป
+  /// ถอดรูปตามขนาดที่แสดงจริง ([columns] = จำนวนคอลัมน์) ให้ขึ้นเร็ว ไม่เป็นช่องว่าง
+  Widget _assetPhoto(String skill, String asset, {required double height, required int columns}) {
+    final bp = context.bp;
+    final media = MediaQuery.of(context);
+    final cacheWidth = (media.size.width * media.devicePixelRatio / columns).round();
     return Image.asset(
-      samples.first.asset,
-      height: 190,
+      asset,
+      height: height,
       width: double.infinity,
       fit: BoxFit.cover,
+      cacheWidth: cacheWidth,
+      frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
+        if (wasSynchronouslyLoaded) return child;
+        return Stack(
+          fit: StackFit.passthrough,
+          children: [
+            Container(
+              height: height,
+              color: bp.surfaceAlt,
+              alignment: Alignment.center,
+              child: SizedBox(
+                width: 22,
+                height: 22,
+                child: CircularProgressIndicator(strokeWidth: 2, color: bp.isDark ? bp.accent : bp.primary),
+              ),
+            ),
+            AnimatedOpacity(
+              opacity: frame == null ? 0 : 1,
+              duration: const Duration(milliseconds: 250),
+              child: child,
+            ),
+          ],
+        );
+      },
+      errorBuilder: (context, error, stack) => _photoSlot(skill, height: height),
     );
   }
 
@@ -391,7 +510,7 @@ class _ServiceProductsPageState extends State<ServiceProductsPage> {
     if (profiles.isEmpty) {
       return Padding(
         padding: const EdgeInsets.only(bottom: 8),
-        child: Text('ยังไม่มีช่าง$skill', style: const TextStyle(color: Color(0xFF8A8A8A))),
+        child: Text('ยังไม่มีช่าง$skill', style: TextStyle(color: context.bp.muted)),
       );
     }
     return GridView.builder(
@@ -424,13 +543,13 @@ class _ServiceProductsPageState extends State<ServiceProductsPage> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           ClipRRect(
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(context.bp.radiusSmall),
             child: SizedBox(
               height: 132,
               child: photo == null
-                  ? const ColoredBox(
-                      color: Color(0xFFF3F4F6),
-                      child: Icon(Icons.person_outline, color: Color(0xFF9CA3AF), size: 36),
+                  ? ColoredBox(
+                      color: context.bp.surfaceAlt,
+                      child: Icon(Icons.person_outline, color: context.bp.muted, size: 36),
                     )
                   : technicianImage(photo, fit: BoxFit.cover),
             ),
@@ -445,7 +564,7 @@ class _ServiceProductsPageState extends State<ServiceProductsPage> {
           const SizedBox(height: 2),
           Text.rich(
             TextSpan(
-              style: const TextStyle(fontSize: 12, color: Color(0xFF6B7280)),
+              style: TextStyle(fontSize: 12, color: context.bp.muted),
               children: [
                 const TextSpan(text: 'เริ่มต้น '),
                 TextSpan(
@@ -459,16 +578,17 @@ class _ServiceProductsPageState extends State<ServiceProductsPage> {
             ),
           ),
           if (rating == null)
-            const Text('ยังไม่มีรีวิว', style: TextStyle(fontSize: 12, color: Color(0xFF9CA3AF)))
+            Text('ยังไม่มีรีวิว', style: TextStyle(fontSize: 12, color: context.bp.muted))
           else
             Row(
               children: [
+                // สีดาวรีวิวตั้งใจคงที่ทุกธีม
                 const Icon(Icons.star, size: 14, color: Color(0xFFE8A317)),
                 const SizedBox(width: 2),
                 Text(rating.average.toStringAsFixed(1), style: const TextStyle(fontSize: 12)),
                 Text(
                   ' (${rating.count})',
-                  style: const TextStyle(fontSize: 12, color: Color(0xFF9CA3AF)),
+                  style: TextStyle(fontSize: 12, color: context.bp.muted),
                 ),
               ],
             ),
@@ -481,7 +601,7 @@ class _ServiceProductsPageState extends State<ServiceProductsPage> {
     return Container(
       width: double.infinity,
       height: height,
-      color: const Color(0xFFFFF4EC),
+      color: context.bp.primarySoft,
       alignment: Alignment.center,
       child: SkillIcon(skill, size: height * 0.46),
     );

@@ -1,7 +1,8 @@
 import 'dart:convert';
-import 'dart:io';
+import 'package:e_auction/core/app_log.dart';
 import 'package:http/http.dart' as http;
-import 'package:http/io_client.dart';
+import 'package:e_auction/core/api_client.dart';
+import 'package:e_auction/core/cm_api.dart';
 import 'package:e_auction/views/config/config_prod.dart';
 
 class CustomerStatsService {
@@ -9,26 +10,13 @@ class CustomerStatsService {
   // static String get baseUrl => '${Config.apiUrlotplocalauction}api/chat';
   static String get baseUrl => '${Config.apiUrlotpsever}api/chat';
 
-  late http.Client _client;
+  CustomerStatsService();
 
-  CustomerStatsService() {
-    _client = _createHttpClient();
-  }
+  /// ตัวเชื่อมต่อกลางของแอป (ตรวจใบรับรอง มีเวลารอ)
+  http.Client get _client => ApiClient.instance.raw;
 
   factory CustomerStatsService.defaultInstance() {
     return CustomerStatsService();
-  }
-
-  http.Client _createHttpClient() {
-    if (Platform.isAndroid) {
-      final client = HttpClient();
-      client.badCertificateCallback = (X509Certificate cert, String host, int port) {
-        return true; // ยอมรับ certificate ทั้งหมด
-      };
-      return IOClient(client);
-    } else {
-      return http.Client();
-    }
   }
 
   String _getBaseUrl() {
@@ -42,17 +30,26 @@ class CustomerStatsService {
   };
 
   Future<CustomerStatsResponse> getCustomerStats() async {
+    // ทาง cm-api: แอดมินเท่านั้น (ตรวจจาก token) นับจากสมาชิก BidDee · ไม่เรียก customer_stats.php ของ HR-API เดิม
+    if (CmApi.enabled) {
+      final data = await CmApi.call('GET', '/biddee/admin/customer-stats');
+      return CustomerStatsResponse(
+        success: true,
+        message: 'สำเร็จ',
+        data: data is Map ? CustomerStatsData.fromJson(Map<String, dynamic>.from(data)) : null,
+      );
+    }
     try {
       final url = '${_getBaseUrl()}/customer_stats.php';
-      print('CustomerStatsService.getCustomerStats URL: $url');
+      AppLog.d('CustomerStatsService.getCustomerStats URL: $url');
 
       final response = await _client.get(
         Uri.parse(url),
         headers: _headers,
       );
 
-      print('CustomerStatsService.getCustomerStats Response: ${response.statusCode}');
-      print('CustomerStatsService.getCustomerStats Body: ${response.body}');
+      AppLog.d('CustomerStatsService.getCustomerStats Response: ${response.statusCode}');
+      AppLog.d('CustomerStatsService.getCustomerStats Body: ${response.body}');
 
       if (response.statusCode == 200) {
         final data = json.decode(response.body);
@@ -61,7 +58,7 @@ class CustomerStatsService {
         throw Exception('Failed to load customer stats: ${response.statusCode}');
       }
     } catch (e) {
-      print('CustomerStatsService.getCustomerStats Error: $e');
+      AppLog.w('CustomerStatsService.getCustomerStats Error: $e');
       throw Exception('Error loading customer stats: $e');
     }
   }

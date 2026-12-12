@@ -1,3 +1,4 @@
+import 'package:e_auction/core/cm_api.dart';
 import 'package:e_auction/services/auth_service/auth_service.dart';
 import 'package:e_auction/services/product_approval_service.dart';
 import 'package:e_auction/views/config/config_prod.dart';
@@ -32,6 +33,8 @@ class SellerPhoneResolver {
   Future<Map<int, String>> resolveMissing(
     List<ProductQuotation> products,
   ) async {
+    // ทาง cm-api รายการของแอดมินมี seller_phone จากเซิร์ฟเวอร์แล้ว ไม่ต้องถาม get_customer_data เดิม
+    if (CmApi.enabled) return {};
     final targets = products.where(_isPhoneMissing).toList();
     if (targets.isEmpty) return {};
 

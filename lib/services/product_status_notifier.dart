@@ -1,3 +1,4 @@
+import 'package:e_auction/core/cm_api.dart';
 import 'package:e_auction/noti_ios/noti_ios.dart';
 import 'package:e_auction/services/my_products_service.dart';
 import 'package:e_auction/services/product_approval_service.dart';
@@ -29,6 +30,8 @@ class ProductStatusNotifier {
   ///
   /// [force] ข้าม throttle ใช้ตอนผู้ใช้เปิดหน้าสินค้าของฉันเอง
   static Future<void> discoverPendingProducts({bool force = false}) async {
+    // ทาง cm-api เซิร์ฟเวอร์ส่ง push product_approved / product_rejected เอง ไม่ต้องถามซ้ำ (F1)
+    if (CmApi.enabled) return;
     final customerId = await UserDataManager.getID();
     if (customerId == null || customerId.trim().isEmpty) return;
 
@@ -81,6 +84,7 @@ class ProductStatusNotifier {
   static Future<void> checkPendingProducts(
     FlutterLocalNotificationsPlugin plugin,
   ) async {
+    if (CmApi.enabled) return; // รอ push จากเซิร์ฟเวอร์แทน
     final prefs = await SharedPreferences.getInstance();
     final pendingIds = prefs.getStringList(_pendingIdsKey) ?? [];
     if (pendingIds.isEmpty) return;

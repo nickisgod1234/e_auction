@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:e_auction/theme/bid_palette.dart';
 
 /// ไอคอนหมวดช่างขนาดเล็ก พร้อมชื่อหมวดใต้ไอคอนเมื่อต้องการ
 class SkillIcon extends StatelessWidget {
@@ -40,10 +41,10 @@ class SkillIcon extends StatelessWidget {
         Text(
           skill,
           textAlign: TextAlign.center,
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 10,
             height: 1.1,
-            color: Color(0xFF4B5563),
+            color: context.bp.muted,
           ),
         ),
       ],

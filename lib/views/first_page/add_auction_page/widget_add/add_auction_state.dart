@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:e_auction/core/app_log.dart';
 import 'dart:io';
 import 'package:e_auction/services/add_auction_service/add_auction_service.dart';
 import 'package:intl/intl.dart';
@@ -230,8 +231,9 @@ class AddAuctionState {
       'notes': getCombinedNotes(), // Combine notes with delivery info
       'starting_price': getCurrentPrice(),
       'min_increment': selectedQuotationTypeCode == 'AS03' ? 0 : getMinIncrement(), // AS03 doesn't need min_increment
-      'start_date': startDate != null ? DateFormat('yyyy-MM-dd').format(startDate!) : '',
-      'end_date': endDate != null ? DateFormat('yyyy-MM-dd').format(endDate!) : '',
+      // ส่งทั้งวันและเวลาที่ผู้ขายเลือก (เดิมส่งแค่วันที่ เวลาถูกทิ้ง ⚠1 · ERP อ่านด้วย strtotime)
+      'start_date': startDate != null ? DateFormat('yyyy-MM-dd HH:mm:ss').format(startDate!) : '',
+      'end_date': endDate != null ? DateFormat('yyyy-MM-dd HH:mm:ss').format(endDate!) : '',
       'purchase_order_type_id': selectedQuotationTypeId,
       'quotation_type_code': selectedQuotationTypeCode, // Add type code for validation
       // ลบ seller_name และ seller_phone ออกเพราะไม่ใช้แล้ว
@@ -244,23 +246,23 @@ class AddAuctionState {
           ? int.tryParse(maxQuantityController.text.trim()) ?? 0 
           : 0;
       data['max_quantity_available'] = maxQty;
-      print('DEBUG: getAuctionData - AS03 detected, max_quantity_available set to: $maxQty (from maxQuantityController: "${maxQuantityController.text}")');
+      AppLog.d('DEBUG: getAuctionData - AS03 detected, max_quantity_available set to: $maxQty (from maxQuantityController: "${maxQuantityController.text}")');
     } else {
-      print('DEBUG: getAuctionData - Not AS03, selectedQuotationTypeCode: $selectedQuotationTypeCode');
+      AppLog.d('DEBUG: getAuctionData - Not AS03, selectedQuotationTypeCode: $selectedQuotationTypeCode');
     }
     
     // Debug: Print the raw auction data
-    print('DEBUG: Raw auction data from form:');
-    print('Product Name: ${data['product_name']}');
-    print('Description: ${data['description']}');
-    print('Notes: ${data['notes']}');
-    print('Starting Price: ${data['starting_price']}');
-    print('Min Increment: ${data['min_increment']}');
-    print('Start Date: ${data['start_date']}');
-    print('End Date: ${data['end_date']}');
-    print('Purchase Order Type ID: ${data['purchase_order_type_id']}');
+    AppLog.d('DEBUG: Raw auction data from form:');
+    AppLog.d('Product Name: ${data['product_name']}');
+    AppLog.d('Description: ${data['description']}');
+    AppLog.d('Notes: ${data['notes']}');
+    AppLog.d('Starting Price: ${data['starting_price']}');
+    AppLog.d('Min Increment: ${data['min_increment']}');
+    AppLog.d('Start Date: ${data['start_date']}');
+    AppLog.d('End Date: ${data['end_date']}');
+    AppLog.d('Purchase Order Type ID: ${data['purchase_order_type_id']}');
     if (selectedQuotationTypeCode == 'AS03') {
-      print('Max Quantity Available: ${data['max_quantity_available']}');
+      AppLog.d('Max Quantity Available: ${data['max_quantity_available']}');
     }
     // ลบ debug prints สำหรับ seller info
     

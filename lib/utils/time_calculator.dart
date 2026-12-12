@@ -1,3 +1,4 @@
+import 'package:e_auction/core/server_clock.dart';
 import 'package:intl/intl.dart';
 
 class TimeCalculator {
@@ -7,7 +8,7 @@ class TimeCalculator {
     required DateTime? endDate,
     required String status,
   }) {
-    final now = DateTime.now();
+    final now = ServerClock.now(); // เวลาเซิร์ฟเวอร์ เครื่องตั้งเวลาผิดก็นับถูก
     
     // ถ้าไม่มีวันที่เริ่มหรือสิ้นสุด
     if (startDate == null || endDate == null) {
@@ -57,14 +58,15 @@ class TimeCalculator {
     final minutes = difference.inMinutes % 60;
     final seconds = difference.inSeconds % 60;
     
+    // เว้นวรรคระหว่างตัวเลขกับหน่วย อ่านง่ายกว่า "1วัน 11ชม" (รายงานไล่ใช้แอป 2 ธ.ค. 2026 ข้อ 13)
     if (days > 0) {
-      return '${days}วัน ${hours}ชม ${minutes}นาที';
+      return '$days วัน $hours ชม. $minutes นาที';
     } else if (hours > 0) {
-      return '${hours}ชม ${minutes}นาที';
+      return '$hours ชม. $minutes นาที';
     } else if (minutes > 0) {
-      return '${minutes}นาที ${seconds}วินาที';
+      return '$minutes นาที $seconds วินาที';
     } else {
-      return '${seconds}วินาที';
+      return '$seconds วินาที';
     }
   }
   
@@ -77,7 +79,7 @@ class TimeCalculator {
       return 'unknown';
     }
     
-    final now = DateTime.now();
+    final now = ServerClock.now(); // เวลาเซิร์ฟเวอร์ เครื่องตั้งเวลาผิดก็นับถูก
     
     if (now.isBefore(startDate)) {
       return 'upcoming';

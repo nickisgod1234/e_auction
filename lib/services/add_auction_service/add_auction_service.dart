@@ -1,3 +1,11 @@
+import 'package:e_auction/core/api_client.dart';
+import 'package:e_auction/core/app_log.dart';
+import 'package:e_auction/core/server_clock.dart';
+import 'package:e_auction/core/app_error.dart';
+import 'package:e_auction/core/cm_api.dart';
+import 'package:e_auction/services/product_cm.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 import 'package:http/http.dart' as http;
 import 'dart:convert';
 import 'dart:io';
@@ -11,26 +19,17 @@ class AddAuctionService {
     return '${Config.erpWriteBaseUrl}/modules/sales/controllers';
   }
 
-  // Create HTTP client with SSL certificate bypass for Android
-  static http.Client _createHttpClient() {
-    if (Platform.isAndroid) {
-      // For Android, create a client that bypasses SSL certificate verification
-      final client = http.Client();
-      // Note: This is a workaround for development. In production, you should fix the SSL certificate
-      return client;
-    } else {
-      // For other platforms, use default client
-      return http.Client();
-    }
-  }
+  // ใช้ตัวเชื่อมต่อกลาง (ตรวจใบรับรอง มีเวลารอ) close() ของตัวนี้ไม่ปิดตัวที่ใช้ร่วมกัน
+  static http.Client _createHttpClient() => ApiClient.instance.raw;
 
   // Load Quotation Types
   static Future<List<Map<String, dynamic>>> loadQuotationTypes() async {
+    // ทาง cm-api: ประเภทคงที่ 3 แบบ (เซิร์ฟเวอร์รับ type เป็นรหัส) ไม่เรียก quotation_type_controller ของ ERP เดิม
+    if (CmApi.enabled) return cmQuotationTypes;
     http.Client? client;
     try {
       final url = '$baseUrl/quotation_type_controller.php';
 
-      // Create HTTP client with SSL bypass for Android
       client = _createHttpClient();
       
       final response = await client.get(
@@ -104,6 +103,13 @@ class AddAuctionService {
     }
   }
 
+  /// ประเภทประมูลทาง cm-api · id = รหัส (ฟอร์มส่ง quotation_type_code ไปที่ cm-api)
+  static const List<Map<String, dynamic>> cmQuotationTypes = [
+    {'id': 'AS01', 'code': 'AS01', 'name': 'ประมูลแบบทั่วไป(ได้ราคาสูงสุดเป็นผู้ชนะ)', 'description': 'ประมูลแบบทั่วไป(ได้ราคาสูงสุดเป็นผู้ชนะ)'},
+    {'id': 'AS02', 'code': 'AS02', 'name': 'ประมูลแบบราคาลดลง(ได้ราคาต่ำสุดเป็นผู้ชนะ)', 'description': 'ประมูลแบบราคาลดลง(ได้ราคาต่ำสุดเป็นผู้ชนะ)'},
+    {'id': 'AS03', 'code': 'AS03', 'name': 'ประมูลแบบลดตามจำนวนของสินค้า', 'description': 'ประมูลแบบลดตามจำนวนของสินค้า'},
+  ];
+
   // Save Auction with new API
   // API Documentation: See docs/API_DOCUMENTATION.md
   // Endpoint: POST /quotation_controller.php?action=create_flutter_auction
@@ -111,6 +117,7 @@ class AddAuctionService {
     required Map<String, dynamic> auctionData,
     List<File> imageFiles = const [],
   }) async {
+    if (CmApi.enabled) return _saveViaCmApi(auctionData, imageFiles);
     try {
       // Validate image count (max 5 images according to API)
       const maxImages = 5;
@@ -130,28 +137,28 @@ class AddAuctionService {
       request.fields['data'] = dataJson;
       
       // Debug: Print the data being sent
-      print('DEBUG: Sending auction data to API:');
-      print('URL: $url');
-      print('Data: $dataJson');
-      print('Data length: ${dataJson.length}');
-      print('Images count: ${imageFiles.length}');
+      AppLog.d('DEBUG: Sending auction data to API:');
+      AppLog.d('URL: $url');
+      AppLog.d('Data: $dataJson');
+      AppLog.d('Data length: ${dataJson.length}');
+      AppLog.d('Images count: ${imageFiles.length}');
       
       // Check if max_quantity_available is in the data
       try {
         final decodedData = jsonDecode(dataJson);
         if (decodedData is Map) {
-          print('DEBUG: Checking max_quantity_available in JSON:');
-          print('Has max_quantity_available: ${decodedData.containsKey('max_quantity_available')}');
+          AppLog.d('DEBUG: Checking max_quantity_available in JSON:');
+          AppLog.d('Has max_quantity_available: ${decodedData.containsKey('max_quantity_available')}');
           if (decodedData.containsKey('max_quantity_available')) {
-            print('max_quantity_available value: ${decodedData['max_quantity_available']}');
-            print('max_quantity_available type: ${decodedData['max_quantity_available'].runtimeType}');
+            AppLog.d('max_quantity_available value: ${decodedData['max_quantity_available']}');
+            AppLog.d('max_quantity_available type: ${decodedData['max_quantity_available'].runtimeType}');
           } else {
-            print('ERROR: max_quantity_available is NOT in the JSON data!');
-            print('Available keys: ${decodedData.keys.toList()}');
+            AppLog.w('ERROR: max_quantity_available is NOT in the JSON data!');
+            AppLog.d('Available keys: ${decodedData.keys.toList()}');
           }
         }
       } catch (e) {
-        print('DEBUG: Error checking JSON data: $e');
+        AppLog.w('DEBUG: Error checking JSON data: $e');
       }
       
       // For AS03, also add max_quantity_available as a separate field (in case API needs it)
@@ -163,11 +170,11 @@ class AddAuctionService {
           if (maxQty != null) {
             final qty = maxQty is int ? maxQty : (int.tryParse(maxQty.toString()) ?? 0);
             request.fields['max_quantity_available'] = qty.toString();
-            print('DEBUG: Also added max_quantity_available as separate form field: $qty');
+            AppLog.d('DEBUG: Also added max_quantity_available as separate form field: $qty');
           }
         }
       } catch (e) {
-        print('DEBUG: Error adding max_quantity_available as separate field: $e');
+        AppLog.w('DEBUG: Error adding max_quantity_available as separate field: $e');
       }
 
       // Add images if provided
@@ -190,10 +197,10 @@ class AddAuctionService {
       }
       
       // Debug: Print number of images
-      print('DEBUG: Sending ${imageFiles.length} image(s) with field name images[]');
+      AppLog.d('DEBUG: Sending ${imageFiles.length} image(s) with field name images[]');
 
       // Send request
-      final streamedResponse = await request.send().timeout(
+      final streamedResponse = await ApiClient.instance.rawUpload.send(request).timeout(
         const Duration(seconds: 60), // เพิ่ม timeout สำหรับการอัปโหลดรูป
         onTimeout: () {
           throw TimeoutException('Request timeout after 60 seconds');
@@ -209,10 +216,10 @@ class AddAuctionService {
           final Map<String, dynamic> result = jsonDecode(response.body);
           
           // Debug: Print the response
-          print('DEBUG: API Response:');
-          print('Status Code: ${response.statusCode}');
-          print('Response Body: ${response.body}');
-          print('Parsed Result: $result');
+          AppLog.d('DEBUG: API Response:');
+          AppLog.d('Status Code: ${response.statusCode}');
+          AppLog.d('Response Body: ${response.body}');
+          AppLog.d('Parsed Result: $result');
           
           // Check if response has error status
           if (result['status'] == 'error') {
@@ -241,9 +248,9 @@ class AddAuctionService {
           errorMessage = response.body;
         }
         
-        print('DEBUG: API Error Response:');
-        print('Status Code: ${response.statusCode}');
-        print('Response Body: ${response.body}');
+        AppLog.w('DEBUG: API Error Response:');
+        AppLog.d('Status Code: ${response.statusCode}');
+        AppLog.d('Response Body: ${response.body}');
         
         throw Exception(errorMessage);
       }
@@ -257,6 +264,34 @@ class AddAuctionService {
         throw Exception('Error saving auction: $e');
       }
     }
+  }
+
+  /// ลงขายทาง cm-api (POST /biddee/products) จากข้อมูลรูปแบบเดิมของ [formatAuctionDataForAPI]
+  /// ไม่ส่ง customer_id / created_by / vendor_id · เซิร์ฟเวอร์ใส่ผู้ขายจาก token (T10)
+  /// error ของเซิร์ฟเวอร์ส่งต่อเป็น AppError (ข้อความไทย) · คืนรูปแบบเดิม `{status: success, data}`
+  static Future<Map<String, dynamic>> _saveViaCmApi(Map<String, dynamic> d, List<File> imageFiles) async {
+    if (imageFiles.isEmpty || imageFiles.length > 5) {
+      throw const AppError(AppErrorKind.rejected, serverMessage: 'สินค้าต้องมีรูป 1–5 รูป');
+    }
+    final type = d['quotation_type_code']?.toString() ?? 'AS01';
+    num? number(Object? v) => v is num ? v : num.tryParse('${v ?? ''}');
+    final product = await ProductCm.create(
+      type: type,
+      title: d['product_name']?.toString() ?? '',
+      description: d['description']?.toString() ?? '',
+      notes: d['notes']?.toString() ?? '',
+      startPrice: number(d['starting_price']) ?? 0,
+      step: type == 'AS03' ? null : number(d['min_increment']),
+      quantity: type == 'AS03' ? number(d['max_quantity_available'])?.toInt() : null,
+      startsAt: d['start_date']?.toString() ?? '',
+      endsAt: d['end_date']?.toString() ?? '',
+      imagePaths: [for (final f in imageFiles) f.path],
+    );
+    return {
+      'status': 'success',
+      'message': 'ลงสินค้าแล้ว รอเจ้าหน้าที่อนุมัติ',
+      'data': {'quotation_id': product.quotationId},
+    };
   }
 
   // Validate Auction Data
@@ -302,6 +337,24 @@ class AddAuctionService {
       errors['end_date'] = 'กรุณาเลือกวันที่สิ้นสุด';
     }
 
+    // วันจบต้องหลังวันเริ่ม และวันเริ่มต้องไม่ย้อนหลัง (เวลาเซิร์ฟเวอร์) · ⚠1
+    final start = DateTime.tryParse(data['start_date']?.toString() ?? '');
+    final end = DateTime.tryParse(data['end_date']?.toString() ?? '');
+    if (start != null && end != null && !end.isAfter(start)) {
+      errors['end_date'] = 'วันเวลาสิ้นสุดต้องหลังวันเวลาเริ่มต้น';
+    }
+    if (start != null && start.isBefore(ServerClock.now().subtract(const Duration(minutes: 5)))) {
+      errors['start_date'] = 'วันเวลาเริ่มต้นต้องไม่ย้อนหลัง';
+    }
+
+    // AS01/AS02 ต้องกรอกขั้นต่ำเอง (เดิมว่างแล้วกลายเป็น 100 โดยผู้ขายไม่รู้)
+    if (!isAS03) {
+      final inc = double.tryParse(data['min_increment']?.toString() ?? '');
+      if (inc == null || inc <= 0) {
+        errors['min_increment'] = 'กรุณากรอกราคาขั้นต่ำต่อครั้ง';
+      }
+    }
+
     // ลบการตรวจสอบ seller_name และ seller_phone ออกเพราะไม่ใช้แล้ว
 
     if (data['purchase_order_type_id']?.toString().isEmpty ?? true) {
@@ -333,6 +386,12 @@ class AddAuctionService {
   }
 
   // Format Auction Data for new API
+  /// ผู้ใช้ระบบ ERP ที่สร้างใบเสนอราคาจากแอป (ค่าเริ่มต้นใน quotation_controller.php)
+  static const int erpAppUserId = 2;
+
+  /// ผู้ขายหลัก Cloudmate ใน ERP (ค่าเริ่มต้นใน quotation_controller.php)
+  static const int erpCloudmateVendorId = 8;
+
   static Future<Map<String, dynamic>> formatAuctionDataForAPI(
       Map<String, dynamic> data) async {
     // Check if this is AS03 (bulk sale)
@@ -342,15 +401,15 @@ class AddAuctionService {
     // If quotation_type_code is null but max_quantity_available exists, it's likely AS03
     if (quotationTypeCode == null && data.containsKey('max_quantity_available')) {
       quotationTypeCode = 'AS03';
-      print('DEBUG: formatAuctionDataForAPI - quotation_type_code was null, but max_quantity_available exists, assuming AS03');
+      AppLog.d('DEBUG: formatAuctionDataForAPI - quotation_type_code was null, but max_quantity_available exists, assuming AS03');
     }
     
     final isAS03 = quotationTypeCode == 'AS03';
     
     // Debug: Check quotation type
-    print('DEBUG: formatAuctionDataForAPI - quotation_type_code: $quotationTypeCode, isAS03: $isAS03');
-    print('DEBUG: formatAuctionDataForAPI - data keys: ${data.keys.toList()}');
-    print('DEBUG: formatAuctionDataForAPI - has max_quantity_available: ${data.containsKey('max_quantity_available')}');
+    AppLog.d('DEBUG: formatAuctionDataForAPI - quotation_type_code: $quotationTypeCode, isAS03: $isAS03');
+    AppLog.d('DEBUG: formatAuctionDataForAPI - data keys: ${data.keys.toList()}');
+    AppLog.d('DEBUG: formatAuctionDataForAPI - has max_quantity_available: ${data.containsKey('max_quantity_available')}');
     
     // Convert prices to integers (API expects int, not string)
     final startingPrice = data['starting_price'];
@@ -394,7 +453,7 @@ class AddAuctionService {
         customerId = int.tryParse(userIdStr) ?? 0;
       }
     } catch (e) {
-      print('Error getting customer_id from SharedPreferences: $e');
+      AppLog.w('Error getting customer_id from SharedPreferences: $e');
     }
     
     final formattedData = {
@@ -410,8 +469,10 @@ class AddAuctionService {
       // ลบ seller_name และ seller_phone ออกเพราะไม่ใช้แล้ว
       // เพิ่มข้อมูลที่จำเป็นตามตัวอย่าง API response
       'sourcing': true, // ใช้ boolean แทน string 'true'
-      'created_by': 2, // ควรดึงจาก user session - ใช้ int แทน string
-      'vendor_id': 8, // ควรดึงจาก user session - ใช้ int แทน string
+      // ค่าเริ่มต้นของ ERP: ผู้ใช้ระบบที่สร้างใบเสนอราคาจากแอป และผู้ขายหลัก Cloudmate
+      // เจ้าของสินค้าระบุด้วย customer_id ด้านบน (ERP ใช้ค่าเดียวกันนี้ถ้าไม่ส่ง) · ย้ายไป cm-api ในระยะ B
+      'created_by': erpAppUserId,
+      'vendor_id': erpCloudmateVendorId,
       // เก็บ quotation_type_code ไว้เพื่อใช้ในการตรวจสอบในครั้งต่อไป
       'quotation_type_code': quotationTypeCode ?? data['quotation_type_code']?.toString(),
     };
@@ -421,7 +482,7 @@ class AddAuctionService {
     // Also check if max_quantity_available already exists in data (from previous format call)
     if (isAS03 || data.containsKey('max_quantity_available')) {
       final maxQuantityAvailable = data['max_quantity_available'];
-      print('DEBUG: AS03 detected (isAS03: $isAS03) or max_quantity_available exists - value: $maxQuantityAvailable (type: ${maxQuantityAvailable.runtimeType})');
+      AppLog.d('DEBUG: AS03 detected (isAS03: $isAS03) or max_quantity_available exists - value: $maxQuantityAvailable (type: ${maxQuantityAvailable.runtimeType})');
       
       // Convert to int (API expects int, not string)
       int qty = 0;
@@ -437,24 +498,24 @@ class AddAuctionService {
       
       // Always add max_quantity_available for AS03 (even if 0)
       formattedData['max_quantity_available'] = qty;
-      print('DEBUG: Added max_quantity_available to formattedData: $qty (type: ${qty.runtimeType})');
+      AppLog.d('DEBUG: Added max_quantity_available to formattedData: $qty (type: ${qty.runtimeType})');
     } else {
-      print('DEBUG: Not AS03 - isAS03: $isAS03, quotation_type_code: $quotationTypeCode, has max_quantity_available: ${data.containsKey('max_quantity_available')}');
+      AppLog.d('DEBUG: Not AS03 - isAS03: $isAS03, quotation_type_code: $quotationTypeCode, has max_quantity_available: ${data.containsKey('max_quantity_available')}');
     }
     
     // Debug: Print the formatted data
-    print('DEBUG: Formatted auction data for API:');
-    print('Formatted Data: $formattedData');
-    print('Is AS03: $isAS03');
-    print('Quotation Type Code: $quotationTypeCode');
+    AppLog.d('DEBUG: Formatted auction data for API:');
+    AppLog.d('Formatted Data: $formattedData');
+    AppLog.d('Is AS03: $isAS03');
+    AppLog.d('Quotation Type Code: $quotationTypeCode');
     if (isAS03) {
-      print('Max Quantity Available: ${formattedData['max_quantity_available']}');
-      print('Max Quantity Available Type: ${formattedData['max_quantity_available'].runtimeType}');
+      AppLog.d('Max Quantity Available: ${formattedData['max_quantity_available']}');
+      AppLog.d('Max Quantity Available Type: ${formattedData['max_quantity_available'].runtimeType}');
       if (!formattedData.containsKey('max_quantity_available')) {
-        print('ERROR: max_quantity_available is missing from formattedData!');
+        AppLog.w('ERROR: max_quantity_available is missing from formattedData!');
       }
     } else {
-      print('WARNING: Not AS03, max_quantity_available will not be added');
+      AppLog.d('WARNING: Not AS03, max_quantity_available will not be added');
     }
     
     return formattedData;
@@ -462,6 +523,8 @@ class AddAuctionService {
 
   // Get user's previous auctions (for relisting)
   static Future<List<Map<String, dynamic>>> getUserPreviousAuctions() async {
+    // ทาง cm-api: สินค้าของฉันจาก token (/me/products) ที่หมดเวลาแล้ว ไม่โหลดรายการทั้งก้อนจาก ERP เดิมมากรอง
+    if (CmApi.enabled) return _previousViaCmApi();
     http.Client? client;
     try {
       // Get customer_id from SharedPreferences
@@ -554,7 +617,7 @@ class AddAuctionService {
       } else if (e is TimeoutException) {
         throw Exception('การเชื่อมต่อใช้เวลานานเกินไป กรุณาลองใหม่อีกครั้ง');
       } else {
-        print('Error loading previous auctions: $e');
+        AppLog.w('Error loading previous auctions: $e');
         return [];
       }
     } finally {
@@ -565,6 +628,61 @@ class AddAuctionService {
           // Ignore close errors
         }
       }
+    }
+  }
+
+  /// สินค้าที่ฉันเคยลงและหมดเวลาแล้ว (ทาง cm-api) → ช่องเดียวกับทางเดิม ให้ป๊อปอัปลงขายซ้ำใช้ต่อได้ · รูปเป็น URL เต็มของ cm-api
+  static Future<List<Map<String, dynamic>>> _previousViaCmApi() async {
+    final now = DateTime.now();
+    String n(double? v) => v == null ? '0' : (v == v.roundToDouble() ? '${v.round()}' : '$v');
+    final mine = await ProductCm.mine();
+    return [
+      for (final item in mine)
+        if (DateTime.tryParse(item.auctionEndDate ?? '')?.isBefore(now) ?? false)
+          {
+            'id': '${item.quotationId}',
+            'quotation_id': '${item.quotationId}',
+            'quotation_more_information_id': '',
+            'product_name': item.description ?? '',
+            'description': item.detail ?? '',
+            'notes': item.itemNote ?? '',
+            'starting_price': n(item.starPrice),
+            'min_increment': n(item.minimumIncrease),
+            'start_date': item.auctionStartDate ?? '',
+            'end_date': item.auctionEndDate ?? '',
+            'purchase_order_type_id': item.typeCode ?? '',
+            'quotation_type_code': item.typeCode ?? '',
+            'quotation_type_name': cmQuotationTypes
+                    .firstWhere((t) => t['code'] == item.typeCode, orElse: () => const {})['name'] ??
+                '',
+            'image_url': jsonEncode(item.imageList ?? const <String>[]),
+            'quantity': '${item.quantityTotal ?? 1}',
+          },
+    ];
+  }
+
+  /// โหลดรูปจาก URL ลงไฟล์ชั่วคราว (ใช้ตอนลงสินค้าซ้ำจากรายการเดิม) ผ่านตัวเชื่อมต่อกลาง
+  /// URL ว่าง/ไม่ใช่ http(s)/รูปตัวอย่างในแอป หรือโหลดไม่ได้ คืน null · [dir] สำหรับ test
+  static Future<File?> downloadImage(String imageUrl, {Directory? dir}) async {
+    if (imageUrl.isEmpty ||
+        imageUrl == 'assets/images/noimage.jpg' ||
+        (!imageUrl.startsWith('http://') && !imageUrl.startsWith('https://'))) {
+      return null;
+    }
+    try {
+      final response = await ApiClient.instance.raw.get(Uri.parse(imageUrl));
+      if (response.statusCode != 200) {
+        AppLog.w('โหลดรูปไม่ได้: HTTP ${response.statusCode}');
+        return null;
+      }
+      final folder = dir ?? await getTemporaryDirectory();
+      final ext = p.extension(Uri.parse(imageUrl).path);
+      final file = File(p.join(folder.path, '${DateTime.now().microsecondsSinceEpoch}${ext.isEmpty ? '.jpg' : ext}'));
+      await file.writeAsBytes(response.bodyBytes);
+      return file;
+    } catch (error) {
+      AppLog.w('โหลดรูปไม่ได้: ${error.runtimeType}');
+      return null;
     }
   }
 }

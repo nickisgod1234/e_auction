@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:e_auction/theme/bid_palette.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
 class AppVersionText extends StatelessWidget {
@@ -21,7 +22,7 @@ class AppVersionText extends StatelessWidget {
               ? 'เวอร์ชัน ${info.version} (${info.buildNumber})'
               : 'เวอร์ชัน ${info.version}',
           textAlign: TextAlign.center,
-          style: TextStyle(fontSize: 12, color: Colors.grey[500]),
+          style: TextStyle(fontSize: 12, color: context.bp.muted),
         );
       },
     );
