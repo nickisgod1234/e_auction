@@ -1,12 +1,8 @@
 import 'package:flutter/material.dart';
 
-import 'package:e_auction/core/legal_links.dart';
 import 'package:e_auction/theme/bid_palette.dart';
 
-/// ป๊อปอัปยืนยันลบบัญชี (หน้าตั้งค่า)
-///
-/// ข้อความต้องตรงกับสิ่งที่เซิร์ฟเวอร์ทำจริง: ปิดบัญชี ออกจากระบบทุกเครื่อง ลบ PIN และรูปโปรไฟล์
-/// ไม่ใช่ลบข้อมูลทั้งหมดถาวร (รายละเอียดอยู่ในหน้า /legal/delete-account ของ cm-api)
+/// ป๊อปอัปยืนยันลบบัญชี (หน้าตั้งค่า) · ถามยืนยันอย่างเดียว ไม่อธิบายวิธีที่ระบบทำ (ผู้ใช้ตัดสิน 12 ธ.ค. 2026)
 class DeleteAccountConfirmDialog extends StatelessWidget {
   const DeleteAccountConfirmDialog({super.key, required this.onConfirm});
 
@@ -14,30 +10,16 @@ class DeleteAccountConfirmDialog extends StatelessWidget {
   final VoidCallback onConfirm;
 
   static const String title = 'ยืนยันการลบบัญชี';
-  static const String body = 'เมื่อลบบัญชี ระบบจะออกจากระบบทุกเครื่อง ลบ PIN และรูปโปรไฟล์ '
-      'และคุณจะเข้าสู่ระบบด้วยบัญชีนี้ไม่ได้อีก\n\n'
-      'ข้อมูลบางส่วน เช่น ประวัติการประมูลและผลประมูล ต้องเก็บต่อตามกฎหมาย';
+  static const String body = 'คุณแน่ใจหรือไม่ว่าต้องการลบบัญชีของคุณ?';
+
+  /// บรรทัดใต้เมนู "ลบบัญชี" ในหน้าตั้งค่า
+  static const String menuSubtitle = 'ลบบัญชีของคุณ';
 
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
       title: const Text(title),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text(body),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton(
-              key: const ValueKey('delete-account-detail'),
-              style: TextButton.styleFrom(padding: EdgeInsets.zero),
-              onPressed: () => LegalLinks.open(context, LegalLinks.deleteAccount),
-              child: Text('อ่านรายละเอียด: ${LegalLinks.labels[LegalLinks.deleteAccount]}'),
-            ),
-          ),
-        ],
-      ),
+      content: const Text(body),
       actions: <Widget>[
         TextButton(
           key: const ValueKey('delete-account-cancel'),

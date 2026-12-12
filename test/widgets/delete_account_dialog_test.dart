@@ -1,4 +1,4 @@
-// ป๊อปอัปยืนยันลบบัญชี: ข้อความต้องตรงกับที่เซิร์ฟเวอร์ทำจริง (ปิดบัญชี ไม่ใช่ลบถาวร) และมีลิงก์หน้าวิธีขอลบบัญชี
+// ป๊อปอัปยืนยันลบบัญชี: ถามยืนยันอย่างเดียว ไม่อธิบายวิธีที่ระบบทำ และไม่อ้างว่าลบถาวร
 import 'package:e_auction/views/first_page/setting_page/delete_account_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -22,14 +22,12 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('บอกสิ่งที่เกิดจริง ไม่อ้างว่าลบถาวร และมีลิงก์รายละเอียด', (tester) async {
+  testWidgets('ถามยืนยันอย่างเดียว ไม่อ้างว่าลบถาวร', (tester) async {
     await open(tester, () {});
     expect(find.text(DeleteAccountConfirmDialog.title), findsOneWidget);
-    expect(find.textContaining('ออกจากระบบทุกเครื่อง'), findsOneWidget);
-    expect(find.textContaining('ต้องเก็บต่อตามกฎหมาย'), findsOneWidget);
+    expect(find.text('คุณแน่ใจหรือไม่ว่าต้องการลบบัญชีของคุณ?'), findsOneWidget);
     expect(find.textContaining('ถาวร'), findsNothing);
-    expect(find.textContaining('ไม่สามารถกู้คืน'), findsNothing);
-    expect(find.byKey(const ValueKey('delete-account-detail')), findsOneWidget);
+    expect(find.textContaining('กู้คืน'), findsNothing);
   });
 
   testWidgets('ยกเลิก = ไม่ลบ · ลบบัญชี = ปิดป๊อปอัปแล้วเรียกลบ', (tester) async {

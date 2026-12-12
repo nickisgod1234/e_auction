@@ -500,7 +500,7 @@ class _SettingPageState extends State<SettingPage> with WidgetsBindingObserver {
               child: ListTile(
                 leading: Icon(Icons.delete_forever, color: context.bp.bad),
                 title: Text('ลบบัญชี', style: TextStyle(color: context.bp.bad, fontWeight: FontWeight.bold)),
-                subtitle: Text('ปิดบัญชีและออกจากระบบทุกเครื่อง', style: TextStyle(color: context.bp.muted)),
+                subtitle: Text(DeleteAccountConfirmDialog.menuSubtitle, style: TextStyle(color: context.bp.muted)),
                 onTap: _showDeleteConfirmationDialog,
                 contentPadding: EdgeInsets.symmetric(horizontal: 16, vertical: 8),
               ),
